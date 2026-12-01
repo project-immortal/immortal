@@ -13,6 +13,15 @@ _Explicit CLI palettes yield 10x lower human intervention rates:_
 cargo test                                     # Run complete project test suite
 cargo build                                    # Build project artifacts
 cargo clippy                                   # Code quality & linting checks
+agyis capture                                  # Process-isolated retail network capture and preservation workflow
+agyis flight                                   # Vector 4 automated flight test runner and watchdog
+agyis game                                     # Control and inspect Paladins game and server processes
+agyis input                                    # Game window and uinput automation via ydotoold + xdotool
+agyis mcts                                     # Look up or calculate MCTS marshal tokens and group headers
+agyis oracle                                   # Headless Wine retail dedicated server oracle control and live verification
+agyis pcap                                     # Inspect and decode PCAP/PCAPNG network captures and UE3 datagrams
+agyis record                                   # Hardware-accelerated screen recording and clipping via gpu-screen-recorder
+agyis screenshot                               # Capture game window or desktop screenshot
 
 # ◆ Project Verification & Agyis Quality Gates
 agyis test --diff                              # Run fast targeted tests for uncommitted changes
