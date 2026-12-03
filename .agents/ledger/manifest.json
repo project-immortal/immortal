@@ -73,6 +73,14 @@
     {
       "id": "OBL-ORACLE-001",
       "status": "satisfied"
+    },
+    {
+      "id": "OBL-UDP-003",
+      "status": "satisfied"
+    },
+    {
+      "id": "OBL-UDP-004",
+      "status": "satisfied"
     }
   ],
   "open_obligations": [
@@ -87,14 +95,6 @@
     {
       "id": "OBL-MCTS-005",
       "status": "partial"
-    },
-    {
-      "id": "OBL-UDP-003",
-      "status": "partial"
-    },
-    {
-      "id": "OBL-UDP-004",
-      "status": "in_progress"
     },
     {
       "id": "OBL-PROP-001",

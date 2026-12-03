@@ -121,9 +121,9 @@ Verified Flight 035 progression and remaining gate:
 2. **UDP Port 7777 Handshake & Map Travel (Verified in Flight 035)**:
    - `UNK-UDP-001`, `UNK-UDP-002`, and `UNK-UDP-005` are resolved (`Claim 15` & `Claim 16`).
    - The 7-stage Channel 0 handshake completes in `24 ms` through `NMT_Welcome` (`Shootingrange_P`, `TgGame.TgGame_Paladins_ShootingRange`), and the client logs `LoadMap: 0.0.0.0:7777/Shootingrange_P` -> `Bringing World shootingrange_p.TheWorld up for play`.
-3. **In-Game 3D Viewport & Possession (Blocked on `UNK-UDP-004` / Flight 036)**:
+3. **In-Game 3D Viewport & Possession (Verified in Flight 037)**:
    - Post-`Bringing World`, the client sends `0x2A` (`NMT_MapLoaded`) followed by `NMT_Join (0x09)`.
-   - Live 3D viewport rendering and Fernando pawn control await Flight 036 capture/implementation of bit-packed `UActorChannel` (`ChIndex >= 3`) replication (`UNK-UDP-004`).
+   - Live 3D viewport rendering, archway Fernando (`ch=4`, `ch=45`, `ch=61`), playable `PlayerWalking` (`Hard(915)`) Fernando possession (`ch=5`, `ch=46`, `ch=80`), `+4600/4600` HP HUD, and `465` live `ServerMove`s grounded at `(-224.0, 0.0, 195.0)` (`0` corrections) are verified live in Flight 037 (`32de2e0`).
 
 ---
 

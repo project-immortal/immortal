@@ -14,9 +14,9 @@ Project Immortal guarantees permanent, decentralized playability by:
 ---
 
 ## Current Verified Status
-- **Live Client Flight 036 (`ACTORS_REPLICATED`, `Shootingrange_P`)**: Retail `8.1.5839.0` client connects cleanly via MCTS TCP `9000` -> UDP `7777` `?exudp=0` (`NMT_UsesOpt` + `NMT_Have` gate + `NMT_MapLoaded` + `NMT_Join`), opens bit-packed `UActorChannel`s (`ch=3, 4, 57, 61, 80, 81`), initializes `TgHUD` (`UIHudCredits` `500` + crosshair reticle in 3D courtyard), and streams decoded inbound `C->S` RPCs back to `immortal-server`. Remaining M6 follow-ups are external bot skin streaming (`FERNANDO_ASSETS_SF`) and playable `PlayerWalking` possession (`UNK-PROP-001` `ServerMove` / `ServerPurchaseItem`).
+- **Live Client Flight 037 (`Shootingrange_P` Playable Fernando, `32de2e0`)**: Retail `8.1.5839.0` client connects cleanly via MCTS TCP `9000` -> UDP `7777` `?exudp=0` (`NMT_UsesOpt` + `NMT_Have` gate + `NMT_MapLoaded` + `NMT_Join`), opens `9` bit-packed `UActorChannel`s (`ch=3, 4, 5, 45, 46, 57, 61, 80, 81`) + `3` follow-ups with `0` errors, renders archway Fernando (`ch=4`, full `CAP-04` parity), and possesses playable `PlayerWalking` (`Hard(915)`) Fernando (`ch=5`) streaming `465` live `ServerMove`s grounded at `(-224.0, 0.0, 195.0)` (`phys=1`, `0` corrections) via `WorldCollisionScene` SAT collision, with `+4600/4600` HP HUD, crosshair, and `500` credits (`OBL-UDP-003` & `OBL-UDP-004` satisfied). Remaining M6 target: Flight 038 / `CAP-05` 1st-person weapon attachment (`TgDevice`), interactive firing/ability combat, and `OBL-PROP-001` (`ServerPurchaseItem` / `m_CardDeck`).
 - **Retail Oracle Ground Truth (`CAP-04` / `ADOPT-09`)**: Local headless Wine retail dedicated server (`127.0.0.1:7000`, `?exudp=0`) captured and decoded **3,898 / 3,898** non-empty UDP datagrams (`0` errors), superseding historical `?exudp=2` captures (`UNK-CRYPTO-001` mathematically bounded).
-- **Workspace Health**: `200` passing Rust workspace tests, `0` clippy warnings, `66` CLI tests, and verified cleanroom obligation ledger (`agyis verify`).
+- **Workspace Health**: `207` passing Rust workspace tests, `0` clippy warnings, `66` CLI tests, and verified cleanroom specs & ledger (`agyis verify --spec`).
 
 ---
 

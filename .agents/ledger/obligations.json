@@ -121,22 +121,22 @@
   {
     "id": "OBL-UDP-003",
     "subject": "dedicated_10byte_prefix_and_marshal_channel",
-    "claim": "Flight 036 Core Verified Live: post-NMT_Join NMT_UsesOpt/0x2D + NMT_Have + 0x2A handshake and UActorChannel opens (ch=3, 4, 57, 61, 80, 81) accepted by retail 8.1.5839.0 with 0 errors, TgPlayerController_1 setplayer TgLocalPlayer_0, live Scaleform UIHudCredits 500 + crosshair, and decoded inbound C->S RPCs; CAP-04 3,898/3,898 UDP 7000 packets decoded (0 errors). Remaining M6 follow-up: external archway Fernando skin (FERNANDO_ASSETS_SF manifest) & interactive PlayerWalking (Hard(915)) pawn possession.",
-    "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + EV-BIN-001 + EV-NET-003 + EV-NET-005 + EV-LOG-004 + EV-PCAP-004 + EV-LOG-007 + Flight 036 live client run",
-    "status": "partial"
+    "claim": "Flight 037 Verified Live: post-NMT_Join NMT_UsesOpt/0x2D + NMT_Have + 0x2A handshake and 9 UActorChannel opens (ch=3, 4, 5, 45, 46, 57, 61, 80, 81) + 3 follow-up updates accepted by retail 8.1.5839.0 with 0 errors, rendering archway Fernando (ch=4) and playable PlayerWalking (Hard(915)) Fernando (ch=5) streaming 465 live ServerMove RPCs grounded at (-224, 0, 195); CAP-04 3,898/3,898 UDP 7000 packets decoded (0 errors).",
+    "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + EV-BIN-001 + EV-NET-003 + EV-NET-005 + EV-LOG-004 + EV-PCAP-004 + EV-LOG-007 + Flight 037 live client run (32de2e0)",
+    "status": "satisfied"
   },
   {
     "id": "OBL-UDP-004",
     "subject": "actor_channel_bitpacked_replication",
-    "claim": "Flight 036 Core Verified Live: bit-exact Rust FClassNetCache / UActorChannel codec (immortal-extract, immortal-net, immortal-server) opens ch=3, 4, 57, 61, 80, 81 with 0 errors on retail 8.1.5839.0, activates TgPlayerController_1 setplayer TgLocalPlayer_0 + live Scaleform UIHudCredits 500 + crosshair in Shootingrange_P courtyard, and decodes inbound C->S RPCs. Remaining M6 follow-up: rendering external archway Fernando skin (FERNANDO_ASSETS_SF manifest) & interactive PlayerWalking (Hard(915)) pawn possession.",
-    "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + EV-UPK-006 + EV-UPK-007 + EV-ORACLE-001 + EV-PCAP-004 + EV-LOG-007 + Flight 036 live client run",
-    "status": "in_progress"
+    "claim": "Flight 037 Verified Live: bit-exact Rust FClassNetCache / UActorChannel codec (immortal-extract, immortal-net, immortal-server) opens ch=3, 4, 5, 45, 46, 57, 61, 80, 81 + 3 follow-ups with 0 errors on retail 8.1.5839.0, renders archway Fernando with full CAP-04 parity, possesses playable PlayerWalking (Hard(915)) Fernando (ServerAcknowledgePossession(DynamicChannel(5))), and executes live ServerMove / ClientAckGoodMove / ShortClientAdjustPosition wired to WorldCollisionScene (465 live ServerMoves grounded at (-224.0, 0.0, 195.0), 0 corrections).",
+    "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + EV-UPK-006 + EV-UPK-007 + EV-ORACLE-001 + EV-PCAP-004 + EV-LOG-007 + Flight 037 live client run (32de2e0)",
+    "status": "satisfied"
   },
   {
     "id": "OBL-PROP-001",
     "subject": "loadout_and_item_purchase_bunch_decoding",
-    "claim": "OPEN: CAP-04 (EV-PCAP-004) remained in Spectating (Hard(920)), so 0 ServerMove (Rep=65), ServerPurchaseItem (Rep=165), or m_CardDeck payloads fired on the wire; UPK FClassNetCache RepIndex schemas are extracted pending an interactive PlayerWalking / item-shop capture.",
-    "evidence_criteria": "EV-PCAP-004 + EV-UPK-007 + UACTOR_CHANNEL_WIRE_SPEC.md; awaits interactive PlayerWalking / shop capture for live wire verification",
+    "claim": "OPEN: ServerMove (Rep=65) is verified live in Flight 037 (465 RPCs), while ServerPurchaseItem (Rep=165), m_CardDeck, 1st-person weapon attachment (TgDevice), and interactive firing/ability combat RPCs await Flight 038 / CAP-05.",
+    "evidence_criteria": "EV-PCAP-004 + EV-UPK-007 + UACTOR_CHANNEL_WIRE_SPEC.md; awaits Flight 038 / CAP-05 interactive weapon, combat & item-shop capture",
     "status": "open"
   },
   {
