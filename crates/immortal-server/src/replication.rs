@@ -20,6 +20,7 @@
 //!   explicitly documented as pending `CAP-04` / `UNK-PROP-001`. No speculative C->S RPC
 //!   bitstreams are synthesized (`PSL-INV-012`).
 
+use crate::world::WorldCollisionScene;
 use anyhow::{anyhow, Context, Result};
 use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
 use immortal_core::ChampionId;
@@ -83,6 +84,9 @@ pub const REP_OP_SPAWN_BOT: u8 = 0x07;
 // Verified UE3 v893 / Paladins Shooting Range UActorChannel constants (`CAP-04` / `#40`, `#43`)
 pub const PLAYER_CONTROLLER_CHANNEL_INDEX: u32 = ACTOR_CHANNEL_INDEX;
 pub const PLAYER_PAWN_CHANNEL_INDEX: u32 = 4;
+pub const PLAYABLE_PAWN_CHANNEL_INDEX: u32 = 5;
+pub const EFFECT_MANAGER_CHANNEL_INDEX: u32 = 45;
+pub const PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX: u32 = 46;
 pub const TASK_FORCE_CHANNEL_INDEX: u32 = 57;
 pub const BOT_PRI_CHANNEL_INDEX: u32 = 61;
 pub const PRI_CHANNEL_INDEX: u32 = 80;
@@ -91,7 +95,9 @@ pub const GRI_CHANNEL_INDEX: u32 = 81;
 pub const REP_INFO_PLAYER_CLASS: &str = "TgRepInfo_Player";
 pub const REP_INFO_GAME_CLASS: &str = "TgRepInfo_Game";
 pub const REP_INFO_TASK_FORCE_CLASS: &str = "TgRepInfo_TaskForce";
+pub const REP_INFO_EFFECT_MANAGER_CLASS: &str = "TgEffectManager";
 
+pub const ROLE_SIMULATED_PROXY: u32 = 1;
 pub const ROLE_AUTONOMOUS_PROXY: u32 = 2;
 pub const PHYS_WALKING: u32 = 1;
 pub const TG_GAME_TYPE_SHOOTING_RANGE: u32 = 7;
@@ -101,6 +107,10 @@ pub const DEFAULT_PLAYER_CREDITS: i32 = 500;
 pub const DEFAULT_CONTROLLER_SPAWN_X: f32 = -224.0;
 pub const DEFAULT_CONTROLLER_SPAWN_Y: f32 = 0.0;
 pub const DEFAULT_CONTROLLER_SPAWN_Z: f32 = 203.0;
+pub const PLAYER_FERNANDO_SPAWN_X: f32 = -224.0;
+pub const PLAYER_FERNANDO_SPAWN_Y: f32 = 0.0;
+pub const PLAYER_FERNANDO_SPAWN_Z: f32 = 259.0;
+pub const PLAYER_FERNANDO_PAWN_ID: i32 = 65;
 
 // Verified CAP-04 Shooting Range archway Fernando bot + game rules constants
 pub const ARCHWAY_FERNANDO_SPAWN_X: f32 = 1890.0;
@@ -114,9 +124,37 @@ pub const ARCHWAY_FERNANDO_WEAPON_SKIN_ID: i32 = 13173;
 pub const ARCHWAY_FERNANDO_PHYSICAL_TYPE: i32 = 10034;
 pub const ARCHWAY_FERNANDO_PACING_TYPE: i32 = 10013;
 pub const ARCHWAY_FERNANDO_DEVICE_INSTANCE_ID: i32 = 69;
+pub const FERNANDO_VOICE_PREF_ID: i32 = 10813;
+pub const FERNANDO_CURRENT_PROP_VALUES: &[(u8, f32)] = &[
+    (0, 2000.0),
+    (1, 100.0),
+    (2, 28.0),
+    (3, 1.5),
+    (8, 350.0),
+    (17, 4600.0),
+    (19, 4600.0),
+    (21, 100.0),
+    (22, 100.0),
+    (23, 80.0),
+];
+pub const FERNANDO_EQUIP_DEVICES: &[(u8, i32, i32)] = &[
+    (1, 10774, 69),
+    (2, 13008, 65),
+    (3, 11481, 67),
+    (4, 10289, 66),
+    (7, 23516, 68),
+    (13, 12433, 70),
+    (15, 13029, 71),
+    (16, 11059, 72),
+    (17, 23535, 73),
+    (23, 11512, 76),
+    (24, 14319, 75),
+];
 pub const DEFAULT_START_TIME: i32 = 96;
 pub const DEFAULT_PLAYER_VIEW_DISTANCE: f32 = 7200.0;
 pub const CLIENT_BANDWIDTH_CAP: i32 = 25_000;
+/// Hardcoded UE3 `FName` index `0x393 = 915` (`"PlayerWalking"`).
+pub const STATE_NAME_PLAYER_WALKING: u32 = 915;
 /// Hardcoded UE3 `FName` index `0x398 = 920` (`"Spectating"`).
 pub const STATE_NAME_SPECTATING: u32 = 920;
 /// Cadence (~22.5 Hz) for `r_fServerTimeStamp` heartbeat updates on `ch=3`.
@@ -151,6 +189,7 @@ const NET_INDEX_DEFAULT_TG_PAWN_FERNANDO: i32 = 49_289;
 const NET_INDEX_DEFAULT_TG_REP_INFO_PLAYER: i32 = 54_728;
 const NET_INDEX_DEFAULT_TG_REP_INFO_GAME: i32 = 41_505;
 const NET_INDEX_DEFAULT_TG_REP_INFO_TASK_FORCE: i32 = 54_909;
+const NET_INDEX_DEFAULT_TG_EFFECT_MANAGER: i32 = 39_558;
 const NET_INDEX_CLASS_TG_HUD: i32 = 45_835;
 const NET_INDEX_CLASS_TG_GAME_PALADINS: i32 = 42_511;
 
@@ -162,12 +201,13 @@ pub struct ActorArchetypeRefs {
     pub tg_rep_info_player: u32,
     pub tg_rep_info_game: u32,
     pub tg_rep_info_task_force: u32,
+    pub tg_effect_manager: u32,
     pub tg_hud: u32,
     pub tg_game_paladins: u32,
 }
 
 /// Loaded `PackageMapManifest` and `ClassNetCacheView` schemas driving bit-exact
-/// `UActorChannel` replication (`ch=3, 4, 57, 61, 80, 81`).
+/// `UActorChannel` replication (`ch=3, 4, 5, 45, 46, 57, 61, 80, 81`).
 #[derive(Debug, Clone)]
 pub struct ActorReplicationSchemas {
     pub manifest: PackageMapManifest,
@@ -177,6 +217,7 @@ pub struct ActorReplicationSchemas {
     pub rep_info_player: ClassNetCacheView,
     pub rep_info_game: ClassNetCacheView,
     pub rep_info_task_force: ClassNetCacheView,
+    pub effect_manager: ClassNetCacheView,
     pub from_real_upk: bool,
 }
 
@@ -220,6 +261,7 @@ impl ActorReplicationSchemas {
         let rep_info_game = class_net_cache_to_view(&mut registry, REP_INFO_GAME_CLASS)?;
         let rep_info_task_force =
             class_net_cache_to_view(&mut registry, REP_INFO_TASK_FORCE_CLASS)?;
+        let effect_manager = class_net_cache_to_view(&mut registry, REP_INFO_EFFECT_MANAGER_CLASS)?;
 
         let tg_game_path = upk_dir.join("TgGame.upk");
         let archetypes = resolve_tggame_archetypes(&tg_game_path, &manifest)?;
@@ -232,6 +274,7 @@ impl ActorReplicationSchemas {
             rep_info_player,
             rep_info_game,
             rep_info_task_force,
+            effect_manager,
             from_real_upk: true,
         })
     }
@@ -303,6 +346,9 @@ impl ActorReplicationSchemas {
             tg_rep_info_task_force: manifest
                 .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_REP_INFO_TASK_FORCE)
                 .expect("TgGame Default__TgRepInfo_TaskForce index in range"),
+            tg_effect_manager: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_EFFECT_MANAGER)
+                .expect("TgGame Default__TgEffectManager index in range"),
             tg_hud: manifest
                 .resolve_global_index("TgGame", NET_INDEX_CLASS_TG_HUD)
                 .expect("TgGame TgHUD class index in range"),
@@ -319,6 +365,7 @@ impl ActorReplicationSchemas {
             rep_info_player: hermetic_rep_info_player_view(),
             rep_info_game: hermetic_rep_info_game_view(),
             rep_info_task_force: hermetic_rep_info_task_force_view(),
+            effect_manager: hermetic_effect_manager_view(),
             from_real_upk: false,
         }
     }
@@ -331,6 +378,7 @@ impl ActorReplicationSchemas {
             REP_INFO_PLAYER_CLASS => Some(&self.rep_info_player),
             REP_INFO_GAME_CLASS => Some(&self.rep_info_game),
             REP_INFO_TASK_FORCE_CLASS => Some(&self.rep_info_task_force),
+            REP_INFO_EFFECT_MANAGER_CLASS => Some(&self.effect_manager),
             _ => None,
         }
     }
@@ -351,7 +399,12 @@ impl ActorReplicationSchemas {
                     is_player_controller: true,
                 },
             )),
-            PLAYER_PAWN_CHANNEL_INDEX => Some((&self.pawn_fernando, non_pc_layout)),
+            PLAYER_PAWN_CHANNEL_INDEX | PLAYABLE_PAWN_CHANNEL_INDEX => {
+                Some((&self.pawn_fernando, non_pc_layout))
+            }
+            EFFECT_MANAGER_CHANNEL_INDEX | PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX => {
+                Some((&self.effect_manager, non_pc_layout))
+            }
             TASK_FORCE_CHANNEL_INDEX => Some((&self.rep_info_task_force, non_pc_layout)),
             BOT_PRI_CHANNEL_INDEX | PRI_CHANNEL_INDEX => {
                 Some((&self.rep_info_player, non_pc_layout))
@@ -378,6 +431,7 @@ fn resolve_tggame_archetypes(
         ("Default__TgRepInfo_Player", None),
         ("Default__TgRepInfo_Game", None),
         ("Default__TgRepInfo_TaskForce", None),
+        ("Default__TgEffectManager", None),
     ]);
     let mut class_targets: BTreeMap<&str, Option<u32>> =
         BTreeMap::from([("TgHUD", None), ("TgGame_Paladins", None)]);
@@ -424,6 +478,7 @@ fn resolve_tggame_archetypes(
         tg_rep_info_player: get_default("Default__TgRepInfo_Player")?,
         tg_rep_info_game: get_default("Default__TgRepInfo_Game")?,
         tg_rep_info_task_force: get_default("Default__TgRepInfo_TaskForce")?,
+        tg_effect_manager: get_default("Default__TgEffectManager")?,
         tg_hud: get_class("TgHUD")?,
         tg_game_paladins: get_class("TgGame_Paladins")?,
     })
@@ -666,6 +721,7 @@ fn hermetic_player_controller_view() -> ClassNetCacheView {
                 NetPropertyType::Struct(NetStructKind::Vector),
                 1,
             ),
+            hermetic_prop(28, "Controller", "Pawn", NetPropertyType::Object, 1),
             hermetic_prop(
                 29,
                 "Controller",
@@ -682,6 +738,12 @@ fn hermetic_player_controller_view() -> ClassNetCacheView {
                     hermetic_param("NewState", NetPropertyType::Name, 1),
                     hermetic_param("NewLabel", NetPropertyType::Name, 1),
                 ],
+            ),
+            hermetic_rpc(
+                43,
+                "PlayerController",
+                "GivePawn",
+                vec![hermetic_param("NewPawn", NetPropertyType::Object, 1)],
             ),
             hermetic_rpc(
                 44,
@@ -702,6 +764,51 @@ fn hermetic_player_controller_view() -> ClassNetCacheView {
                 vec![hermetic_param("newHUDType", NetPropertyType::Object, 1)],
             ),
             hermetic_rpc(
+                63,
+                "PlayerController",
+                "DualServerMove",
+                vec![
+                    hermetic_param("TimeStamp0", NetPropertyType::Float, 1),
+                    hermetic_param(
+                        "InAccel0",
+                        NetPropertyType::Struct(NetStructKind::Vector),
+                        1,
+                    ),
+                    hermetic_param(
+                        "PendingFlags",
+                        NetPropertyType::Byte { enum_count: None },
+                        1,
+                    ),
+                    hermetic_param("View0", NetPropertyType::Int, 1),
+                    hermetic_param("TimeStamp", NetPropertyType::Float, 1),
+                    hermetic_param("InAccel", NetPropertyType::Struct(NetStructKind::Vector), 1),
+                    hermetic_param(
+                        "ClientLoc",
+                        NetPropertyType::Struct(NetStructKind::Vector),
+                        1,
+                    ),
+                    hermetic_param("NewFlags", NetPropertyType::Byte { enum_count: None }, 1),
+                    hermetic_param("ClientRoll", NetPropertyType::Byte { enum_count: None }, 1),
+                    hermetic_param("View", NetPropertyType::Int, 1),
+                ],
+            ),
+            hermetic_rpc(
+                64,
+                "PlayerController",
+                "OldServerMove",
+                vec![
+                    hermetic_param("OldTimeStamp", NetPropertyType::Float, 1),
+                    hermetic_param("OldAccelX", NetPropertyType::Byte { enum_count: None }, 1),
+                    hermetic_param("OldAccelY", NetPropertyType::Byte { enum_count: None }, 1),
+                    hermetic_param("OldAccelZ", NetPropertyType::Byte { enum_count: None }, 1),
+                    hermetic_param(
+                        "OldMoveFlags",
+                        NetPropertyType::Byte { enum_count: None },
+                        1,
+                    ),
+                ],
+            ),
+            hermetic_rpc(
                 65,
                 "PlayerController",
                 "ServerMove",
@@ -719,10 +826,59 @@ fn hermetic_player_controller_view() -> ClassNetCacheView {
                 ],
             ),
             hermetic_rpc(
+                69,
+                "PlayerController",
+                "ShortClientAdjustPosition",
+                vec![
+                    hermetic_param("TimeStamp", NetPropertyType::Float, 1),
+                    hermetic_param("NewState", NetPropertyType::Name, 1),
+                    hermetic_param(
+                        "newPhysics",
+                        NetPropertyType::Byte {
+                            enum_count: Some(19),
+                        },
+                        1,
+                    ),
+                    hermetic_param("NewLocX", NetPropertyType::Float, 1),
+                    hermetic_param("NewLocY", NetPropertyType::Float, 1),
+                    hermetic_param("NewLocZ", NetPropertyType::Float, 1),
+                    hermetic_param("NewBase", NetPropertyType::Object, 1),
+                ],
+            ),
+            hermetic_rpc(
                 71,
                 "PlayerController",
                 "ClientCapBandwidth",
                 vec![hermetic_param("Cap", NetPropertyType::Int, 1)],
+            ),
+            hermetic_rpc(
+                72,
+                "PlayerController",
+                "ClientAckGoodMove",
+                vec![hermetic_param("TimeStamp", NetPropertyType::Float, 1)],
+            ),
+            hermetic_rpc(
+                74,
+                "PlayerController",
+                "ClientAdjustPosition",
+                vec![
+                    hermetic_param("TimeStamp", NetPropertyType::Float, 1),
+                    hermetic_param("NewState", NetPropertyType::Name, 1),
+                    hermetic_param(
+                        "newPhysics",
+                        NetPropertyType::Byte {
+                            enum_count: Some(19),
+                        },
+                        1,
+                    ),
+                    hermetic_param("NewLocX", NetPropertyType::Float, 1),
+                    hermetic_param("NewLocY", NetPropertyType::Float, 1),
+                    hermetic_param("NewLocZ", NetPropertyType::Float, 1),
+                    hermetic_param("NewVelX", NetPropertyType::Float, 1),
+                    hermetic_param("NewVelY", NetPropertyType::Float, 1),
+                    hermetic_param("NewVelZ", NetPropertyType::Float, 1),
+                    hermetic_param("NewBase", NetPropertyType::Object, 1),
+                ],
             ),
             hermetic_rpc(
                 79,
@@ -731,6 +887,21 @@ fn hermetic_player_controller_view() -> ClassNetCacheView {
                 vec![
                     hermetic_param("CamLoc", NetPropertyType::Struct(NetStructKind::Vector), 1),
                     hermetic_param("CamPitchAndYaw", NetPropertyType::Int, 1),
+                ],
+            ),
+            hermetic_rpc(
+                91,
+                "PlayerController",
+                "ClientRestart",
+                vec![hermetic_param("NewPawn", NetPropertyType::Object, 1)],
+            ),
+            hermetic_rpc(
+                93,
+                "PlayerController",
+                "ClientSetViewTarget",
+                vec![
+                    hermetic_param("A", NetPropertyType::Object, 1),
+                    hermetic_param("TransitionParams", transition_params_struct.clone(), 1),
                 ],
             ),
             hermetic_rpc(
@@ -752,6 +923,12 @@ fn hermetic_player_controller_view() -> ClassNetCacheView {
                     transition_params_struct,
                     1,
                 )],
+            ),
+            hermetic_rpc(
+                99,
+                "PlayerController",
+                "ClientIgnoreMoveInput",
+                vec![hermetic_param("bIgnore", NetPropertyType::Bool, 1)],
             ),
             hermetic_rpc(
                 109,
@@ -843,9 +1020,16 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
             hermetic_struct_field("nMode", NetPropertyType::Int, 1),
         ],
     });
+    let dword_struct = NetPropertyType::Struct(NetStructKind::ScriptStruct {
+        name: "dword".to_string(),
+        fields: vec![hermetic_struct_field("A", NetPropertyType::Int, 1)],
+    });
 
     ClassNetCacheView::new(FERNANDO_PAWN_CLASS, 264)
         .with_fields([
+            hermetic_prop(1, "Actor", "bCollideActors", NetPropertyType::Bool, 1),
+            hermetic_prop(2, "Actor", "bCollideWorld", NetPropertyType::Bool, 1),
+            hermetic_prop(5, "Actor", "bNetOwner", NetPropertyType::Bool, 1),
             hermetic_prop(6, "Actor", "bNetRelevant", NetPropertyType::Bool, 1),
             hermetic_prop(
                 10,
@@ -856,6 +1040,16 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
                 },
                 1,
             ),
+            hermetic_prop(
+                13,
+                "Actor",
+                "Role",
+                NetPropertyType::Byte {
+                    enum_count: Some(5),
+                },
+                1,
+            ),
+            hermetic_prop(18, "Actor", "Owner", NetPropertyType::Object, 1),
             hermetic_prop(
                 19,
                 "Actor",
@@ -900,13 +1094,24 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
                 NetPropertyType::Float,
                 1,
             ),
+            hermetic_prop(160, "TgPawn", "r_fIntroOffset", NetPropertyType::Float, 1),
+            hermetic_prop(
+                181,
+                "TgPawn",
+                "r_nFirstValidFlashEventIdx",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(189, "TgPawn", "r_nMountSkinId", NetPropertyType::Int, 1),
             hermetic_prop(190, "TgPawn", "r_nPacingType", NetPropertyType::Int, 1),
             hermetic_prop(192, "TgPawn", "r_nPawnId", NetPropertyType::Int, 1),
             hermetic_prop(194, "TgPawn", "r_nPhysicalType", NetPropertyType::Int, 1),
             hermetic_prop(196, "TgPawn", "r_nProfileId", NetPropertyType::Int, 1),
             hermetic_prop(199, "TgPawn", "r_nSkinId", NetPropertyType::Int, 1),
             hermetic_prop(202, "TgPawn", "r_nWeaponSkinId", NetPropertyType::Int, 1),
+            hermetic_prop(212, "TgPawn", "r_EffectManager", NetPropertyType::Object, 1),
             hermetic_prop(228, "TgPawn", "r_EquipDeviceInfo", equip_device_struct, 49),
+            hermetic_prop(229, "TgPawn", "r_eVoicePref", dword_struct, 1),
         ])
         .expect("Hermetic TgPawn_Fernando ClassNetCacheView")
 }
@@ -939,6 +1144,11 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 1,
             ),
         ],
+    });
+
+    let dword_struct = NetPropertyType::Struct(NetStructKind::ScriptStruct {
+        name: "dword".to_string(),
+        fields: vec![hermetic_struct_field("A", NetPropertyType::Int, 1)],
     });
 
     ClassNetCacheView::new(REP_INFO_PLAYER_CLASS, 150)
@@ -1018,6 +1228,27 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                66,
+                REP_INFO_PLAYER_CLASS,
+                "r_nRequiredUltimateCharge",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                67,
+                REP_INFO_PLAYER_CLASS,
+                "r_nUltimateCharge",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                70,
+                REP_INFO_PLAYER_CLASS,
+                "r_nLaneId",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
                 71,
                 REP_INFO_PLAYER_CLASS,
                 "r_PawnOwner",
@@ -1031,6 +1262,7 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 NetPropertyType::Int,
                 1,
             ),
+            hermetic_prop(76, REP_INFO_PLAYER_CLASS, "r_eVoicePref", dword_struct, 1),
             hermetic_prop(
                 78,
                 REP_INFO_PLAYER_CLASS,
@@ -1060,6 +1292,22 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                97,
+                REP_INFO_PLAYER_CLASS,
+                "r_Scores",
+                NetPropertyType::Int,
+                23,
+            ),
+            hermetic_prop(
+                103,
+                REP_INFO_PLAYER_CLASS,
+                "r_eDeployableOverlayIcon",
+                NetPropertyType::Byte {
+                    enum_count: Some(29),
+                },
+                1,
+            ),
+            hermetic_prop(
                 105,
                 REP_INFO_PLAYER_CLASS,
                 "r_nVisibilityMask",
@@ -1067,10 +1315,38 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                113,
+                REP_INFO_PLAYER_CLASS,
+                "r_bForceNotBot",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
                 126,
                 REP_INFO_PLAYER_CLASS,
                 "r_TaskForce",
                 NetPropertyType::Object,
+                1,
+            ),
+            hermetic_prop(
+                130,
+                REP_INFO_PLAYER_CLASS,
+                "r_nPacingType",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                131,
+                REP_INFO_PLAYER_CLASS,
+                "r_nPowerMaximum",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                132,
+                REP_INFO_PLAYER_CLASS,
+                "r_nPowerCurrent",
+                NetPropertyType::Int,
                 1,
             ),
             hermetic_prop(
@@ -1088,6 +1364,13 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                144,
+                REP_INFO_PLAYER_CLASS,
+                "r_nControlledPawnId",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
                 145,
                 REP_INFO_PLAYER_CLASS,
                 "r_nPawnId",
@@ -1101,6 +1384,13 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
 fn hermetic_rep_info_game_view() -> ClassNetCacheView {
     ClassNetCacheView::new(REP_INFO_GAME_CLASS, 198)
         .with_fields([
+            hermetic_prop(
+                29,
+                "GameReplicationInfo",
+                "ElapsedTime",
+                NetPropertyType::Int,
+                1,
+            ),
             hermetic_prop(
                 32,
                 "GameReplicationInfo",
@@ -1123,6 +1413,20 @@ fn hermetic_rep_info_game_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                114,
+                REP_INFO_GAME_CLASS,
+                "r_fMissionTime",
+                NetPropertyType::Float,
+                1,
+            ),
+            hermetic_prop(
+                115,
+                REP_INFO_GAME_CLASS,
+                "r_nMissionTimerStateChange",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
                 116,
                 REP_INFO_GAME_CLASS,
                 "r_fMissionRemainingTime",
@@ -1130,9 +1434,37 @@ fn hermetic_rep_info_game_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                134,
+                REP_INFO_GAME_CLASS,
+                "r_bEnableHeadshots",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
+                142,
+                REP_INFO_GAME_CLASS,
+                "r_bAllowWeaponLagPrediction",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
+                173,
+                REP_INFO_GAME_CLASS,
+                "r_bDisablePlayerMovement",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
                 176,
                 REP_INFO_GAME_CLASS,
                 "r_bLoadoutSelectionEnabled",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
+                178,
+                REP_INFO_GAME_CLASS,
+                "r_bCanPurchaseMasterRiding",
                 NetPropertyType::Bool,
                 1,
             ),
@@ -1189,6 +1521,28 @@ fn hermetic_rep_info_task_force_view() -> ClassNetCacheView {
             ),
         ])
         .expect("Hermetic TgRepInfo_TaskForce ClassNetCacheView")
+}
+
+fn hermetic_effect_manager_view() -> ClassNetCacheView {
+    ClassNetCacheView::new(REP_INFO_EFFECT_MANAGER_CLASS, 31)
+        .with_fields([
+            hermetic_prop(17, "Actor", "Instigator", NetPropertyType::Object, 1),
+            hermetic_prop(
+                24,
+                REP_INFO_EFFECT_MANAGER_CLASS,
+                "r_bRelevancyNotify",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
+                29,
+                REP_INFO_EFFECT_MANAGER_CLASS,
+                "r_Owner",
+                NetPropertyType::Object,
+                1,
+            ),
+        ])
+        .expect("Hermetic TgEffectManager ClassNetCacheView")
 }
 
 fn lookup_rep_index(cache: &ClassNetCacheView, field_name: &str) -> Result<u32> {
@@ -1483,10 +1837,17 @@ pub struct ReplicationSession {
     pub actor_sequence: u32,
     pub bot_sequence: u32,
     pub pawn_channel_sequence: u32,
+    pub playable_pawn_sequence: u32,
+    pub effect_manager_sequence: u32,
+    pub playable_effect_manager_sequence: u32,
     pub task_force_sequence: u32,
     pub bot_pri_sequence: u32,
     pub pri_sequence: u32,
     pub gri_sequence: u32,
+    pub playable_pawn_mode: bool,
+    pub last_move_timestamp: Option<f32>,
+    pub server_moves_received: u64,
+    pub server_move_corrections: u64,
 }
 
 impl Default for ReplicationSession {
@@ -1535,10 +1896,17 @@ impl ReplicationSession {
             actor_sequence: 1,
             bot_sequence: 1,
             pawn_channel_sequence: 1,
+            playable_pawn_sequence: 1,
+            effect_manager_sequence: 1,
+            playable_effect_manager_sequence: 1,
             task_force_sequence: 1,
             bot_pri_sequence: 1,
             pri_sequence: 1,
             gri_sequence: 1,
+            playable_pawn_mode: true,
+            last_move_timestamp: None,
+            server_moves_received: 0,
+            server_move_corrections: 0,
         }
     }
 
@@ -1560,6 +1928,28 @@ impl ReplicationSession {
     pub fn next_pawn_seq(&mut self) -> u32 {
         let seq = self.pawn_channel_sequence;
         self.pawn_channel_sequence = (self.pawn_channel_sequence + 1) % MAX_CHSEQUENCE;
+        seq
+    }
+
+    /// Allocates the next 10-bit UE3 Actor Channel 5 (playable `TgPawn_Fernando`) reliable `ChSequence`.
+    pub fn next_playable_pawn_seq(&mut self) -> u32 {
+        let seq = self.playable_pawn_sequence;
+        self.playable_pawn_sequence = (self.playable_pawn_sequence + 1) % MAX_CHSEQUENCE;
+        seq
+    }
+
+    /// Allocates the next 10-bit UE3 Actor Channel 45 (`TgEffectManager`) reliable `ChSequence`.
+    pub fn next_effect_manager_seq(&mut self) -> u32 {
+        let seq = self.effect_manager_sequence;
+        self.effect_manager_sequence = (self.effect_manager_sequence + 1) % MAX_CHSEQUENCE;
+        seq
+    }
+
+    /// Allocates the next 10-bit UE3 Actor Channel 46 (playable `TgEffectManager`) reliable `ChSequence`.
+    pub fn next_playable_effect_manager_seq(&mut self) -> u32 {
+        let seq = self.playable_effect_manager_sequence;
+        self.playable_effect_manager_sequence =
+            (self.playable_effect_manager_sequence + 1) % MAX_CHSEQUENCE;
         seq
     }
 
@@ -1629,16 +2019,45 @@ impl ReplicationSession {
         self.last_timestamp_sent = Some(now);
         self.server_timestamp_secs = DEFAULT_START_TIME as f32;
 
-        let ch3 = self.encode_pc_open_bunch(schemas)?;
-        let ch57 = self.encode_task_force_open_bunch(schemas)?;
-        let ch4 = self.encode_archway_fernando_open_bunch(schemas)?;
-        let ch61 = self.encode_bot_pri_open_bunch(schemas)?;
-        let ch80 = self.encode_local_pri_open_bunch(schemas)?;
-        let ch81 = self.encode_gri_open_bunch(schemas)?;
-        let ch4_pri = self.encode_archway_fernando_pri_bind(schemas)?;
-        let ch3_pri_ts = self.encode_pc_pri_and_timestamp_bunch(schemas)?;
+        if self.playable_pawn_mode {
+            self.pawn.location = Vector3::new(
+                PLAYER_FERNANDO_SPAWN_X,
+                PLAYER_FERNANDO_SPAWN_Y,
+                PLAYER_FERNANDO_SPAWN_Z,
+            );
+            self.pawn.rotation = Rotator::new(0, 0, 0);
+            self.pawn.velocity = Vector3::zero();
+        }
 
-        Ok(vec![ch3, ch57, ch4, ch61, ch80, ch81, ch4_pri, ch3_pri_ts])
+        let mut bunches = Vec::with_capacity(12);
+        bunches.push(self.encode_pc_open_bunch(schemas)?);
+        bunches.push(self.encode_task_force_open_bunch(schemas)?);
+        bunches.push(self.encode_archway_fernando_open_bunch(schemas)?);
+        bunches.push(self.encode_effect_manager_open_bunch(
+            schemas,
+            EFFECT_MANAGER_CHANNEL_INDEX,
+            PLAYER_PAWN_CHANNEL_INDEX,
+            true,
+        )?);
+        bunches.push(self.encode_bot_pri_open_bunch(schemas)?);
+        if self.playable_pawn_mode {
+            bunches.push(self.encode_playable_fernando_open_bunch(schemas)?);
+            bunches.push(self.encode_effect_manager_open_bunch(
+                schemas,
+                PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX,
+                PLAYABLE_PAWN_CHANNEL_INDEX,
+                false,
+            )?);
+        }
+        bunches.push(self.encode_local_pri_open_bunch(schemas)?);
+        bunches.push(self.encode_gri_open_bunch(schemas)?);
+        bunches.push(self.encode_archway_fernando_pri_bind(schemas)?);
+        if self.playable_pawn_mode {
+            bunches.push(self.encode_playable_fernando_pri_bind(schemas)?);
+        }
+        bunches.push(self.encode_pc_pri_and_timestamp_bunch(schemas)?);
+
+        Ok(bunches)
     }
 
     fn encode_pc_open_bunch(&mut self, schemas: &ActorReplicationSchemas) -> Result<Bunch> {
@@ -1721,15 +2140,25 @@ impl ReplicationSession {
         items.push(rpc_item(pc_cache, "ClientFlushLevelStreaming", vec![])?);
         items.push(rpc_item(pc_cache, "ClientSetOnlineStatus", vec![])?);
         items.push(rpc_item(pc_cache, "ClientStartNetworkedVoice", vec![])?);
+        if self.playable_pawn_mode {
+            items.push(rpc_item(
+                pc_cache,
+                "ClientIgnoreMoveInput",
+                vec![rpc_param("bIgnore", Some(vec![NetValue::Bool(false)]))],
+            )?);
+        }
+        let initial_state = if self.playable_pawn_mode {
+            STATE_NAME_PLAYER_WALKING
+        } else {
+            STATE_NAME_SPECTATING
+        };
         items.push(rpc_item(
             pc_cache,
             "ClientGotoState",
             vec![
                 rpc_param(
                     "NewState",
-                    Some(vec![NetValue::Name(NetName::Hardcoded(
-                        STATE_NAME_SPECTATING,
-                    ))]),
+                    Some(vec![NetValue::Name(NetName::Hardcoded(initial_state))]),
                 ),
                 rpc_param("NewLabel", None),
             ],
@@ -1778,26 +2207,162 @@ impl ReplicationSession {
             .map_err(Into::into)
     }
 
+    fn push_fernando_common_props(
+        pawn_cache: &ClassNetCacheView,
+        pawn: &PawnActor,
+        pawn_id: i32,
+        items: &mut Vec<ReplicatedItem>,
+    ) -> Result<()> {
+        items.push(prop_item(
+            pawn_cache,
+            "bNetRelevant",
+            0,
+            NetValue::Bool(true),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "Location",
+            0,
+            NetValue::Vector([pawn.location.x, pawn.location.y, pawn.location.z]),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "Rotation",
+            0,
+            NetValue::Rotator([pawn.rotation.pitch, pawn.rotation.yaw, pawn.rotation.roll]),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "Velocity",
+            0,
+            NetValue::Vector([pawn.velocity.x, pawn.velocity.y, pawn.velocity.z]),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "Physics",
+            0,
+            NetValue::Enum(PHYS_WALKING),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "Health",
+            0,
+            NetValue::Int(pawn.health.round() as i32),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_nPhysicalType",
+            0,
+            NetValue::Int(ARCHWAY_FERNANDO_PHYSICAL_TYPE),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_nPawnId",
+            0,
+            NetValue::Int(pawn_id),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_nProfileId",
+            0,
+            NetValue::Int(ARCHWAY_FERNANDO_PROFILE_ID),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_nSkinId",
+            0,
+            NetValue::Int(ARCHWAY_FERNANDO_SKIN_ID),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_nWeaponSkinId",
+            0,
+            NetValue::Int(ARCHWAY_FERNANDO_WEAPON_SKIN_ID),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_nMountSkinId",
+            0,
+            NetValue::Int(0),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_nPacingType",
+            0,
+            NetValue::Int(ARCHWAY_FERNANDO_PACING_TYPE),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_fCachedMaxHealth",
+            0,
+            NetValue::Float(pawn.max_health),
+        )?);
+
+        for &(idx, val) in FERNANDO_CURRENT_PROP_VALUES {
+            items.push(prop_item(
+                pawn_cache,
+                "r_CurrentPropValues",
+                idx,
+                NetValue::Float(val),
+            )?);
+        }
+
+        for &(slot_idx, dev_id, inst_id) in FERNANDO_EQUIP_DEVICES {
+            let equip_val = NetValue::Struct(vec![
+                NetStructFieldValue {
+                    name: "nDeviceId".to_string(),
+                    values: vec![NetValue::Int(dev_id)],
+                },
+                NetStructFieldValue {
+                    name: "nDeviceInstanceId".to_string(),
+                    values: vec![NetValue::Int(inst_id)],
+                },
+                NetStructFieldValue {
+                    name: "nMode".to_string(),
+                    values: vec![NetValue::Int(0)],
+                },
+            ]);
+            items.push(prop_item(
+                pawn_cache,
+                "r_EquipDeviceInfo",
+                slot_idx,
+                equip_val,
+            )?);
+        }
+
+        items.push(prop_item(
+            pawn_cache,
+            "r_nFirstValidFlashEventIdx",
+            0,
+            NetValue::Int(1),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_eVoicePref",
+            0,
+            NetValue::Struct(vec![NetStructFieldValue {
+                name: "A".to_string(),
+                values: vec![NetValue::Int(FERNANDO_VOICE_PREF_ID)],
+            }]),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "r_fIntroOffset",
+            0,
+            NetValue::Float(0.0),
+        )?);
+
+        Ok(())
+    }
+
     fn encode_archway_fernando_open_bunch(
         &mut self,
         schemas: &ActorReplicationSchemas,
     ) -> Result<Bunch> {
         let pawn_cache = &schemas.pawn_fernando;
         let pawn = &self.archway_pawn;
-        let equip_device_val = NetValue::Struct(vec![
-            NetStructFieldValue {
-                name: "nDeviceId".to_string(),
-                values: vec![NetValue::Int(pawn.weapon_device_id as i32)],
-            },
-            NetStructFieldValue {
-                name: "nDeviceInstanceId".to_string(),
-                values: vec![NetValue::Int(ARCHWAY_FERNANDO_DEVICE_INSTANCE_ID)],
-            },
-            NetStructFieldValue {
-                name: "nMode".to_string(),
-                values: vec![NetValue::Int(0)],
-            },
-        ]);
+        let mut items = Vec::with_capacity(40);
+        Self::push_fernando_common_props(pawn_cache, pawn, ARCHWAY_FERNANDO_PAWN_ID, &mut items)?;
 
         let bunch_data = ActorBunch {
             open_header: Some(ActorOpenHeader {
@@ -1806,77 +2371,7 @@ impl ReplicationSession {
                 rotation: None,
                 net_player_index: None,
             }),
-            items: vec![
-                prop_item(pawn_cache, "bNetRelevant", 0, NetValue::Bool(true))?,
-                prop_item(
-                    pawn_cache,
-                    "Location",
-                    0,
-                    NetValue::Vector([pawn.location.x, pawn.location.y, pawn.location.z]),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "Rotation",
-                    0,
-                    NetValue::Rotator([pawn.rotation.pitch, pawn.rotation.yaw, pawn.rotation.roll]),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "Velocity",
-                    0,
-                    NetValue::Vector([pawn.velocity.x, pawn.velocity.y, pawn.velocity.z]),
-                )?,
-                prop_item(pawn_cache, "Physics", 0, NetValue::Enum(PHYS_WALKING))?,
-                prop_item(
-                    pawn_cache,
-                    "Health",
-                    0,
-                    NetValue::Int(pawn.health.round() as i32),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "r_nPhysicalType",
-                    0,
-                    NetValue::Int(ARCHWAY_FERNANDO_PHYSICAL_TYPE),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "r_nPawnId",
-                    0,
-                    NetValue::Int(ARCHWAY_FERNANDO_PAWN_ID),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "r_nProfileId",
-                    0,
-                    NetValue::Int(ARCHWAY_FERNANDO_PROFILE_ID),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "r_nSkinId",
-                    0,
-                    NetValue::Int(ARCHWAY_FERNANDO_SKIN_ID),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "r_nWeaponSkinId",
-                    0,
-                    NetValue::Int(ARCHWAY_FERNANDO_WEAPON_SKIN_ID),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "r_nPacingType",
-                    0,
-                    NetValue::Int(ARCHWAY_FERNANDO_PACING_TYPE),
-                )?,
-                prop_item(
-                    pawn_cache,
-                    "r_fCachedMaxHealth",
-                    0,
-                    NetValue::Float(pawn.max_health),
-                )?,
-                prop_item(pawn_cache, "r_EquipDeviceInfo", 1, equip_device_val)?,
-            ],
+            items,
         };
         let seq = self.next_pawn_seq();
         ActorBunchCodec::encode_to_bunch(
@@ -1887,6 +2382,106 @@ impl ReplicationSession {
             &bunch_data,
         )
         .map_err(Into::into)
+    }
+
+    fn encode_playable_fernando_open_bunch(
+        &mut self,
+        schemas: &ActorReplicationSchemas,
+    ) -> Result<Bunch> {
+        let pawn_cache = &schemas.pawn_fernando;
+        let pawn = &self.pawn;
+        let mut items = Vec::with_capacity(48);
+        items.push(prop_item(
+            pawn_cache,
+            "bCollideActors",
+            0,
+            NetValue::Bool(true),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "bCollideWorld",
+            0,
+            NetValue::Bool(true),
+        )?);
+        items.push(prop_item(pawn_cache, "bNetOwner", 0, NetValue::Bool(true))?);
+        items.push(prop_item(
+            pawn_cache,
+            "Role",
+            0,
+            NetValue::Enum(ROLE_AUTONOMOUS_PROXY),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "Owner",
+            0,
+            NetValue::Object(ObjectRef::DynamicChannel(PLAYER_CONTROLLER_CHANNEL_INDEX)),
+        )?);
+        items.push(prop_item(
+            pawn_cache,
+            "Controller",
+            0,
+            NetValue::Object(ObjectRef::DynamicChannel(PLAYER_CONTROLLER_CHANNEL_INDEX)),
+        )?);
+        Self::push_fernando_common_props(pawn_cache, pawn, PLAYER_FERNANDO_PAWN_ID, &mut items)?;
+
+        let bunch_data = ActorBunch {
+            open_header: Some(ActorOpenHeader {
+                object_ref: ObjectRef::Static(schemas.archetypes.tg_pawn_fernando),
+                location: Some([pawn.location.x, pawn.location.y, pawn.location.z]),
+                rotation: None,
+                net_player_index: None,
+            }),
+            items,
+        };
+        let seq = self.next_playable_pawn_seq();
+        ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            seq,
+            true,
+            pawn_cache,
+            &bunch_data,
+        )
+        .map_err(Into::into)
+    }
+
+    fn encode_effect_manager_open_bunch(
+        &mut self,
+        schemas: &ActorReplicationSchemas,
+        em_channel: u32,
+        owner_pawn_channel: u32,
+        is_archway: bool,
+    ) -> Result<Bunch> {
+        let em_cache = &schemas.effect_manager;
+        let bunch_data = ActorBunch {
+            open_header: Some(ActorOpenHeader {
+                object_ref: ObjectRef::Static(schemas.archetypes.tg_effect_manager),
+                location: Some([0.0, 0.0, 0.0]),
+                rotation: None,
+                net_player_index: None,
+            }),
+            items: vec![
+                prop_item(
+                    em_cache,
+                    "Instigator",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(owner_pawn_channel)),
+                )?,
+                prop_item(
+                    em_cache,
+                    "r_Owner",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(owner_pawn_channel)),
+                )?,
+                prop_item(em_cache, "r_bRelevancyNotify", 0, NetValue::Bool(true))?,
+            ],
+        };
+        let seq = if is_archway {
+            self.next_effect_manager_seq()
+        } else {
+            self.next_playable_effect_manager_seq()
+        };
+        ActorBunchCodec::encode_to_bunch(em_channel, seq, true, em_cache, &bunch_data)
+            .map_err(Into::into)
     }
 
     fn encode_bot_pri_open_bunch(&mut self, schemas: &ActorReplicationSchemas) -> Result<Bunch> {
@@ -1913,13 +2508,22 @@ impl ReplicationSession {
                     0,
                     NetValue::Object(ObjectRef::DynamicChannel(TASK_FORCE_CHANNEL_INDEX)),
                 )?,
+                prop_item(pri_cache, "r_nHealthMaximum", 0, NetValue::Int(hp))?,
+                prop_item(
+                    pri_cache,
+                    "r_nPacingType",
+                    0,
+                    NetValue::Int(ARCHWAY_FERNANDO_PACING_TYPE),
+                )?,
+                prop_item(pri_cache, "r_nPowerMaximum", 0, NetValue::Int(100))?,
+                prop_item(pri_cache, "r_nPowerCurrent", 0, NetValue::Int(100))?,
+                prop_item(pri_cache, "r_nLaneId", 0, NetValue::Int(-1))?,
                 prop_item(
                     pri_cache,
                     "r_PawnOwner",
                     0,
                     NetValue::Object(ObjectRef::DynamicChannel(PLAYER_PAWN_CHANNEL_INDEX)),
                 )?,
-                prop_item(pri_cache, "r_nHealthMaximum", 0, NetValue::Int(hp))?,
                 prop_item(pri_cache, "r_nHealthCurrent", 0, NetValue::Int(hp))?,
                 prop_item(
                     pri_cache,
@@ -1935,6 +2539,15 @@ impl ReplicationSession {
                 )?,
                 prop_item(
                     pri_cache,
+                    "r_eVoicePref",
+                    0,
+                    NetValue::Struct(vec![NetStructFieldValue {
+                        name: "A".to_string(),
+                        values: vec![NetValue::Int(FERNANDO_VOICE_PREF_ID)],
+                    }]),
+                )?,
+                prop_item(
+                    pri_cache,
                     "r_nWeaponSkinId",
                     0,
                     NetValue::Int(ARCHWAY_FERNANDO_WEAPON_SKIN_ID),
@@ -1945,7 +2558,22 @@ impl ReplicationSession {
                     0,
                     NetValue::Int(ARCHWAY_FERNANDO_PAWN_ID),
                 )?,
+                prop_item(pri_cache, "r_nUltimateCharge", 0, NetValue::Int(28))?,
+                prop_item(
+                    pri_cache,
+                    "r_nRequiredUltimateCharge",
+                    0,
+                    NetValue::Int(100),
+                )?,
                 prop_item(pri_cache, "r_nVisibilityMask", 0, NetValue::Byte(1))?,
+                prop_item(pri_cache, "r_bForceNotBot", 0, NetValue::Bool(true))?,
+                prop_item(pri_cache, "r_eDeployableOverlayIcon", 0, NetValue::Enum(0))?,
+                prop_item(
+                    pri_cache,
+                    "r_Scores",
+                    12,
+                    NetValue::Int(DEFAULT_PLAYER_CREDITS),
+                )?,
                 prop_item(
                     pri_cache,
                     "r_nCredits",
@@ -1967,6 +2595,102 @@ impl ReplicationSession {
 
     fn encode_local_pri_open_bunch(&mut self, schemas: &ActorReplicationSchemas) -> Result<Bunch> {
         let pri_cache = &schemas.rep_info_player;
+        let is_spec = !self.playable_pawn_mode;
+        let mut items = vec![
+            prop_item(
+                pri_cache,
+                "PlayerName",
+                0,
+                NetValue::Str(self.player_name.clone()),
+            )?,
+            prop_item(pri_cache, "bIsSpectator", 0, NetValue::Bool(is_spec))?,
+            prop_item(pri_cache, "bOnlySpectator", 0, NetValue::Bool(is_spec))?,
+            prop_item(pri_cache, "bOutOfLives", 0, NetValue::Bool(is_spec))?,
+            prop_item(pri_cache, "StartTime", 0, NetValue::Int(DEFAULT_START_TIME))?,
+            prop_item(
+                pri_cache,
+                "ConsoleUniqueId",
+                0,
+                NetValue::UniqueNetId(self.client_unique_id.to_le_bytes()),
+            )?,
+            prop_item(pri_cache, "PlayerID", 0, NetValue::Int(self.player_id))?,
+            prop_item(pri_cache, "r_nCredits", 0, NetValue::Int(self.credits))?,
+            prop_item(
+                pri_cache,
+                "r_nEarnedCredits",
+                0,
+                NetValue::Int(self.credits),
+            )?,
+        ];
+
+        if self.playable_pawn_mode {
+            let hp = self.pawn.health.round() as i32;
+            items.extend([
+                prop_item(
+                    pri_cache,
+                    "r_TaskForce",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(TASK_FORCE_CHANNEL_INDEX)),
+                )?,
+                prop_item(
+                    pri_cache,
+                    "r_PawnOwner",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
+                )?,
+                prop_item(
+                    pri_cache,
+                    "r_nControlledPawnId",
+                    0,
+                    NetValue::Int(PLAYER_FERNANDO_PAWN_ID),
+                )?,
+                prop_item(
+                    pri_cache,
+                    "r_nPawnId",
+                    0,
+                    NetValue::Int(PLAYER_FERNANDO_PAWN_ID),
+                )?,
+                prop_item(
+                    pri_cache,
+                    "r_nProfileId",
+                    0,
+                    NetValue::Int(ARCHWAY_FERNANDO_PROFILE_ID),
+                )?,
+                prop_item(
+                    pri_cache,
+                    "r_nSkinId",
+                    0,
+                    NetValue::Int(ARCHWAY_FERNANDO_SKIN_ID),
+                )?,
+                prop_item(
+                    pri_cache,
+                    "r_nWeaponSkinId",
+                    0,
+                    NetValue::Int(ARCHWAY_FERNANDO_WEAPON_SKIN_ID),
+                )?,
+                prop_item(pri_cache, "r_nHealthMaximum", 0, NetValue::Int(hp))?,
+                prop_item(pri_cache, "r_nHealthCurrent", 0, NetValue::Int(hp))?,
+                prop_item(pri_cache, "r_nPowerMaximum", 0, NetValue::Int(100))?,
+                prop_item(pri_cache, "r_nPowerCurrent", 0, NetValue::Int(100))?,
+                prop_item(
+                    pri_cache,
+                    "r_nPacingType",
+                    0,
+                    NetValue::Int(ARCHWAY_FERNANDO_PACING_TYPE),
+                )?,
+                prop_item(
+                    pri_cache,
+                    "r_eVoicePref",
+                    0,
+                    NetValue::Struct(vec![NetStructFieldValue {
+                        name: "A".to_string(),
+                        values: vec![NetValue::Int(FERNANDO_VOICE_PREF_ID)],
+                    }]),
+                )?,
+                prop_item(pri_cache, "r_nVisibilityMask", 0, NetValue::Byte(1))?,
+            ]);
+        }
+
         let bunch_data = ActorBunch {
             open_header: Some(ActorOpenHeader {
                 object_ref: ObjectRef::Static(schemas.archetypes.tg_rep_info_player),
@@ -1974,32 +2698,7 @@ impl ReplicationSession {
                 rotation: None,
                 net_player_index: None,
             }),
-            items: vec![
-                prop_item(
-                    pri_cache,
-                    "PlayerName",
-                    0,
-                    NetValue::Str(self.player_name.clone()),
-                )?,
-                prop_item(pri_cache, "bIsSpectator", 0, NetValue::Bool(true))?,
-                prop_item(pri_cache, "bOnlySpectator", 0, NetValue::Bool(true))?,
-                prop_item(pri_cache, "bOutOfLives", 0, NetValue::Bool(true))?,
-                prop_item(pri_cache, "StartTime", 0, NetValue::Int(DEFAULT_START_TIME))?,
-                prop_item(
-                    pri_cache,
-                    "ConsoleUniqueId",
-                    0,
-                    NetValue::UniqueNetId(self.client_unique_id.to_le_bytes()),
-                )?,
-                prop_item(pri_cache, "PlayerID", 0, NetValue::Int(self.player_id))?,
-                prop_item(pri_cache, "r_nCredits", 0, NetValue::Int(self.credits))?,
-                prop_item(
-                    pri_cache,
-                    "r_nEarnedCredits",
-                    0,
-                    NetValue::Int(self.credits),
-                )?,
-            ],
+            items,
         };
         let seq = self.next_pri_seq();
         ActorBunchCodec::encode_to_bunch(PRI_CHANNEL_INDEX, seq, true, pri_cache, &bunch_data)
@@ -2030,9 +2729,36 @@ impl ReplicationSession {
                 )?,
                 prop_item(
                     gri_cache,
+                    "ElapsedTime",
+                    0,
+                    NetValue::Int(DEFAULT_START_TIME),
+                )?,
+                prop_item(
+                    gri_cache,
                     "r_fPlayerViewDistance",
                     0,
                     NetValue::Float(DEFAULT_PLAYER_VIEW_DISTANCE),
+                )?,
+                prop_item(gri_cache, "r_fMissionTime", 0, NetValue::Float(90.0))?,
+                prop_item(gri_cache, "r_nMissionTimerStateChange", 0, NetValue::Int(1))?,
+                prop_item(
+                    gri_cache,
+                    "r_fMissionRemainingTime",
+                    0,
+                    NetValue::Float(90.0),
+                )?,
+                prop_item(gri_cache, "r_bEnableHeadshots", 0, NetValue::Bool(true))?,
+                prop_item(
+                    gri_cache,
+                    "r_bAllowWeaponLagPrediction",
+                    0,
+                    NetValue::Bool(true),
+                )?,
+                prop_item(
+                    gri_cache,
+                    "r_bDisablePlayerMovement",
+                    0,
+                    NetValue::Bool(!self.playable_pawn_mode),
                 )?,
                 prop_item(gri_cache, "r_eGameTimerState", 0, NetValue::Enum(1))?,
                 prop_item(gri_cache, "r_nMissionTimerState", 0, NetValue::Enum(1))?,
@@ -2041,6 +2767,12 @@ impl ReplicationSession {
                 prop_item(
                     gri_cache,
                     "r_bLoadoutSelectionEnabled",
+                    0,
+                    NetValue::Bool(true),
+                )?,
+                prop_item(
+                    gri_cache,
+                    "r_bCanPurchaseMasterRiding",
                     0,
                     NetValue::Bool(true),
                 )?,
@@ -2058,16 +2790,59 @@ impl ReplicationSession {
         let pawn_cache = &schemas.pawn_fernando;
         let update = ActorBunch {
             open_header: None,
-            items: vec![prop_item(
-                pawn_cache,
-                "PlayerReplicationInfo",
-                0,
-                NetValue::Object(ObjectRef::DynamicChannel(BOT_PRI_CHANNEL_INDEX)),
-            )?],
+            items: vec![
+                prop_item(
+                    pawn_cache,
+                    "PlayerReplicationInfo",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(BOT_PRI_CHANNEL_INDEX)),
+                )?,
+                prop_item(
+                    pawn_cache,
+                    "r_EffectManager",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(EFFECT_MANAGER_CHANNEL_INDEX)),
+                )?,
+            ],
         };
         let seq = self.next_pawn_seq();
         ActorBunchCodec::encode_to_bunch(PLAYER_PAWN_CHANNEL_INDEX, seq, true, pawn_cache, &update)
             .map_err(Into::into)
+    }
+
+    fn encode_playable_fernando_pri_bind(
+        &mut self,
+        schemas: &ActorReplicationSchemas,
+    ) -> Result<Bunch> {
+        let pawn_cache = &schemas.pawn_fernando;
+        let update = ActorBunch {
+            open_header: None,
+            items: vec![
+                prop_item(
+                    pawn_cache,
+                    "PlayerReplicationInfo",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(PRI_CHANNEL_INDEX)),
+                )?,
+                prop_item(
+                    pawn_cache,
+                    "r_EffectManager",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(
+                        PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX,
+                    )),
+                )?,
+            ],
+        };
+        let seq = self.next_playable_pawn_seq();
+        ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            seq,
+            true,
+            pawn_cache,
+            &update,
+        )
+        .map_err(Into::into)
     }
 
     fn encode_pc_pri_and_timestamp_bunch(
@@ -2077,17 +2852,64 @@ impl ReplicationSession {
         let pc_cache = &schemas.player_controller;
         let ts = self.current_server_timestamp();
         self.server_timestamp_secs = ts;
+        let mut items = vec![
+            prop_item(
+                pc_cache,
+                "PlayerReplicationInfo",
+                0,
+                NetValue::Object(ObjectRef::DynamicChannel(PRI_CHANNEL_INDEX)),
+            )?,
+            prop_item(pc_cache, "r_fServerTimeStamp", 0, NetValue::Float(ts))?,
+        ];
+
+        if self.playable_pawn_mode {
+            items.push(prop_item(
+                pc_cache,
+                "Pawn",
+                0,
+                NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
+            )?);
+            items.push(rpc_item(
+                pc_cache,
+                "ClientRestart",
+                vec![rpc_param(
+                    "NewPawn",
+                    Some(vec![NetValue::Object(ObjectRef::DynamicChannel(
+                        PLAYABLE_PAWN_CHANNEL_INDEX,
+                    ))]),
+                )],
+            )?);
+            items.push(rpc_item(
+                pc_cache,
+                "ClientSetViewTarget",
+                vec![
+                    rpc_param(
+                        "A",
+                        Some(vec![NetValue::Object(ObjectRef::DynamicChannel(
+                            PLAYABLE_PAWN_CHANNEL_INDEX,
+                        ))]),
+                    ),
+                    rpc_param("TransitionParams", None),
+                ],
+            )?);
+            items.push(rpc_item(
+                pc_cache,
+                "ClientGotoState",
+                vec![
+                    rpc_param(
+                        "NewState",
+                        Some(vec![NetValue::Name(NetName::Hardcoded(
+                            STATE_NAME_PLAYER_WALKING,
+                        ))]),
+                    ),
+                    rpc_param("NewLabel", None),
+                ],
+            )?);
+        }
+
         let update = ActorBunch {
             open_header: None,
-            items: vec![
-                prop_item(
-                    pc_cache,
-                    "PlayerReplicationInfo",
-                    0,
-                    NetValue::Object(ObjectRef::DynamicChannel(PRI_CHANNEL_INDEX)),
-                )?,
-                prop_item(pc_cache, "r_fServerTimeStamp", 0, NetValue::Float(ts))?,
-            ],
+            items,
         };
         let seq = self.next_actor_seq();
         ActorBunchCodec::encode_to_bunch(
@@ -2138,13 +2960,25 @@ impl ReplicationSession {
         Ok(Some(bunch))
     }
 
-    /// Applies decoded inbound `C->S` actor RPCs/properties on `ch=3` (`TgPlayerController`)
-    /// and `ch=80` (`TgRepInfo_Player`).
-    pub fn apply_inbound_actor_bunch(&mut self, ch_index: u32, decoded: &ActorBunch) {
+    /// Processes decoded inbound `C->S` actor RPCs/properties on `ch=3` (`TgPlayerController`),
+    /// `ch=5` (playable `TgPawn_Fernando`), and `ch=80` (`TgRepInfo_Player`), returning any
+    /// server-authoritative reply bunches (e.g., `ClientAckGoodMove` / `ShortClientAdjustPosition`).
+    pub fn process_inbound_actor_bunch(
+        &mut self,
+        ch_index: u32,
+        decoded: &ActorBunch,
+        schemas: &ActorReplicationSchemas,
+        world: &WorldCollisionScene,
+    ) -> Result<Vec<Bunch>> {
+        let mut replies = Vec::new();
         for item in &decoded.items {
             match item {
                 ReplicatedItem::Rpc { name, params, .. } => {
-                    self.apply_inbound_rpc(ch_index, name, params);
+                    if let Some(reply) =
+                        self.apply_inbound_rpc(ch_index, name, params, schemas, world)?
+                    {
+                        replies.push(reply);
+                    }
                 }
                 ReplicatedItem::Property {
                     name,
@@ -2162,9 +2996,24 @@ impl ReplicationSession {
                 }
             }
         }
+        Ok(replies)
     }
 
-    fn apply_inbound_rpc(&mut self, ch_index: u32, name: &str, params: &[RpcParamValue]) {
+    /// Applies decoded inbound `C->S` actor RPCs/properties without generating reply bunches.
+    pub fn apply_inbound_actor_bunch(&mut self, ch_index: u32, decoded: &ActorBunch) {
+        let schemas = ActorReplicationSchemas::hermetic();
+        let world = WorldCollisionScene::hermetic();
+        let _ = self.process_inbound_actor_bunch(ch_index, decoded, &schemas, &world);
+    }
+
+    fn apply_inbound_rpc(
+        &mut self,
+        ch_index: u32,
+        name: &str,
+        params: &[RpcParamValue],
+        schemas: &ActorReplicationSchemas,
+        world: &WorldCollisionScene,
+    ) -> Result<Option<Bunch>> {
         match (ch_index, name) {
             (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerSetSpectatorLocation") => {
                 if let Some(NetValue::Vector(loc)) = find_rpc_param(params, "NewLoc") {
@@ -2214,11 +3063,18 @@ impl ReplicationSession {
             (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerAcknowledgePossession") => {
                 if let Some(NetValue::Object(obj_ref)) = find_rpc_param(params, "P") {
                     self.acknowledged_possession = Some(*obj_ref);
-                    tracing::debug!("C->S ch=3 ServerAcknowledgePossession({:?})", obj_ref);
+                    self.player_possessed = true;
+                    tracing::info!("✅ Client acknowledged pawn possession: {:?}", obj_ref);
                 }
             }
             (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerMove")
-            | (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerPurchaseItem") => {
+            | (PLAYER_CONTROLLER_CHANNEL_INDEX, "DualServerMove") => {
+                return self.handle_server_move(params, schemas, world);
+            }
+            (PLAYER_CONTROLLER_CHANNEL_INDEX, "OldServerMove") => {
+                tracing::debug!("C->S ch=3 OldServerMove: {:?}", params);
+            }
+            (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerPurchaseItem") => {
                 tracing::info!(
                     "C->S ch=3 {} received (uncaptured in CAP-04; PSL-INV-012): {:?}",
                     name,
@@ -2240,6 +3096,126 @@ impl ReplicationSession {
                 tracing::debug!("C->S ch={} unhandled RPC {}: {:?}", ch_index, name, params);
             }
         }
+        Ok(None)
+    }
+
+    fn handle_server_move(
+        &mut self,
+        params: &[RpcParamValue],
+        schemas: &ActorReplicationSchemas,
+        world: &WorldCollisionScene,
+    ) -> Result<Option<Bunch>> {
+        let Some(NetValue::Float(timestamp)) = find_rpc_param(params, "TimeStamp") else {
+            return Ok(None);
+        };
+        let Some(NetValue::Vector(client_loc)) = find_rpc_param(params, "ClientLoc") else {
+            return Ok(None);
+        };
+        let accel = match find_rpc_param(params, "InAccel") {
+            Some(NetValue::Vector(a)) => *a,
+            _ => [0.0, 0.0, 0.0],
+        };
+        let view = match find_rpc_param(params, "View") {
+            Some(NetValue::Int(v)) => *v,
+            _ => 0,
+        };
+
+        let dt = self
+            .last_move_timestamp
+            .map(|prev| (*timestamp - prev).clamp(0.001, 0.25))
+            .unwrap_or(0.016);
+        self.last_move_timestamp = Some(*timestamp);
+        self.server_moves_received = self.server_moves_received.saturating_add(1);
+
+        let prev_loc = [
+            self.pawn.location.x,
+            self.pawn.location.y,
+            self.pawn.location.z,
+        ];
+        let res = world.resolve_player_move(prev_loc, *client_loc, accel, dt);
+
+        self.pawn.location = Vector3::new(
+            res.accepted_location[0],
+            res.accepted_location[1],
+            res.accepted_location[2],
+        );
+        self.pawn.velocity = Vector3::new(res.velocity[0], res.velocity[1], res.velocity[2]);
+        let pitch = ((view as u32 >> 16) & 0xFFFF) as i32;
+        let yaw = ((view as u32) & 0xFFFF) as i32;
+        self.pawn.rotation = Rotator::new(pitch, yaw, 0);
+        self.controller_location = self.pawn.location;
+
+        if self.server_moves_received == 1 {
+            tracing::info!(
+                "🏃 First live C->S ServerMove received: ts={:.3} client_loc={:?} accepted={:?} corr={}",
+                timestamp,
+                client_loc,
+                res.accepted_location,
+                res.needs_correction
+            );
+        } else {
+            tracing::debug!(
+                "C->S ServerMove #{}: ts={:.3} accepted={:?} phys={} corr={}",
+                self.server_moves_received,
+                timestamp,
+                res.accepted_location,
+                res.physics,
+                res.needs_correction
+            );
+        }
+
+        let pc_cache = &schemas.player_controller;
+        let reply_item = if res.needs_correction {
+            self.server_move_corrections = self.server_move_corrections.saturating_add(1);
+            rpc_item(
+                pc_cache,
+                "ShortClientAdjustPosition",
+                vec![
+                    rpc_param("TimeStamp", Some(vec![NetValue::Float(*timestamp)])),
+                    rpc_param(
+                        "NewState",
+                        Some(vec![NetValue::Name(NetName::Hardcoded(
+                            STATE_NAME_PLAYER_WALKING,
+                        ))]),
+                    ),
+                    rpc_param("newPhysics", Some(vec![NetValue::Enum(res.physics)])),
+                    rpc_param(
+                        "NewLocX",
+                        Some(vec![NetValue::Float(res.accepted_location[0])]),
+                    ),
+                    rpc_param(
+                        "NewLocY",
+                        Some(vec![NetValue::Float(res.accepted_location[1])]),
+                    ),
+                    rpc_param(
+                        "NewLocZ",
+                        Some(vec![NetValue::Float(res.accepted_location[2])]),
+                    ),
+                    rpc_param("NewBase", None),
+                ],
+            )?
+        } else {
+            rpc_item(
+                pc_cache,
+                "ClientAckGoodMove",
+                vec![rpc_param(
+                    "TimeStamp",
+                    Some(vec![NetValue::Float(*timestamp)]),
+                )],
+            )?
+        };
+
+        let bunch = ActorBunchCodec::encode_to_bunch(
+            PLAYER_CONTROLLER_CHANNEL_INDEX,
+            0,
+            false,
+            pc_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![reply_item],
+            },
+        )?;
+        Ok(Some(bunch))
     }
 
     /// Encodes a bit-exact `ch=4` (`TgPawn_Fernando`) transform update bunch via `ActorBunchCodec`.
@@ -3092,8 +4068,9 @@ mod tests {
 
     fn verify_cap04_actor_channel_opens(schemas: &ActorReplicationSchemas) {
         let mut session = ReplicationSession::new();
+        session.playable_pawn_mode = false;
         let bunches = session.open_real_actor_channels(schemas).unwrap();
-        assert_eq!(bunches.len(), 8);
+        assert_eq!(bunches.len(), 9);
         assert!(session.real_channels_opened);
 
         let mut open_by_ch = BTreeMap::new();

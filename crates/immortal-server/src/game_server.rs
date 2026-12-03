@@ -9,7 +9,10 @@
 //! (`0x1A -> 0x1B -> 0x1C -> 0x1D -> 0x20 -> 0x1F(0) -> 0x00 -> 0x03 -> 0x04/0x05 -> 0x01 -> 0x09`),
 //! bounded session management (`MAX_SESSIONS`), and legacy `CPackUdp` dispatch.
 
-use crate::replication::{ActorReplicationSchemas, ReplicationSession, PRI_CHANNEL_INDEX};
+use crate::replication::{
+    ActorReplicationSchemas, ReplicationSession, PLAYABLE_PAWN_CHANNEL_INDEX, PRI_CHANNEL_INDEX,
+};
+use crate::world::WorldCollisionScene;
 use anyhow::{anyhow, Result};
 use immortal_extract::netcache::PackageMapManifest;
 use immortal_net::{
@@ -137,7 +140,7 @@ impl ClientSession {
 }
 
 /// Dedicated-server (`?exudp>=1`) session handshake & replication policy parameters.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SessionConfig {
     /// Optional 6-byte server cookie override for deterministic tests.
     /// When `None`, a fresh cookie is derived dynamically per session via SHA-256.
@@ -148,6 +151,21 @@ pub struct SessionConfig {
     /// Gates simulated placeholder `ReplicationPayload` emission in `SessionPhase::Replicating`.
     /// Defaults to `false` (Claim 16 / `UNK-UDP-004` hold invariant).
     pub enable_simulated_replication: bool,
+    /// When `true` (default for Flight 037), spawns a playable Fernando (`ch=5`) and transitions
+    /// `TgPlayerController` into `PlayerWalking` (`Hard(915)`). When `false`, stays in
+    /// `CAP-04` `Spectating` (`Hard(920)`) mode.
+    pub enable_playable_pawn: bool,
+}
+
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self {
+            server_cookie_override: None,
+            challenge_override: None,
+            enable_simulated_replication: false,
+            enable_playable_pawn: true,
+        }
+    }
 }
 
 /// Game Server configuration parameters.
@@ -202,6 +220,7 @@ pub struct GameServer {
     socket: Arc<UdpSocket>,
     config: Arc<GameServerConfig>,
     schemas: Arc<ActorReplicationSchemas>,
+    world: Arc<WorldCollisionScene>,
     sessions: Arc<RwLock<HashMap<SocketAddr, ClientSession>>>,
 }
 
@@ -216,21 +235,28 @@ impl GameServer {
 
     pub async fn bind_with_config(config: GameServerConfig) -> Result<Self> {
         let schemas = resolve_schemas(config.upk_dir.as_deref())?;
+        let world = resolve_world_collision(config.upk_dir.as_deref())?;
         let socket = UdpSocket::bind(config.bind_addr).await?;
         info!(
-            "🎮 Game Server UDP bound to {} (schemas: {}, packages: {})",
+            "🎮 Game Server UDP bound to {} (schemas: {}, packages: {}, collision: {})",
             socket.local_addr()?,
             if schemas.from_real_upk {
                 "real UPK"
             } else {
                 "hermetic"
             },
-            schemas.manifest.entries.len()
+            schemas.manifest.entries.len(),
+            if world.from_real_upk {
+                format!("{} UPK exports", world.volume_count())
+            } else {
+                "hermetic".to_string()
+            }
         );
         Ok(Self {
             socket: Arc::new(socket),
             config: Arc::new(config),
             schemas,
+            world,
             sessions: Arc::new(RwLock::new(HashMap::new())),
         })
     }
@@ -244,10 +270,16 @@ impl GameServer {
         &self.schemas
     }
 
+    /// Returns the active `WorldCollisionScene` (`ADOPT-01` SAT geometry).
+    pub fn world(&self) -> &WorldCollisionScene {
+        &self.world
+    }
+
     /// Spawns the server as a background Tokio task.
     pub fn start(config: GameServerConfig) -> Result<GameServerHandle> {
         let (shutdown_tx, mut shutdown_rx) = broadcast::channel(1);
         let schemas = resolve_schemas(config.upk_dir.as_deref())?;
+        let world = resolve_world_collision(config.upk_dir.as_deref())?;
         let config_clone = config.clone();
 
         let std_socket = std::net::UdpSocket::bind(config.bind_addr)?;
@@ -260,6 +292,7 @@ impl GameServer {
                 socket: Arc::new(socket),
                 config: Arc::new(config_clone),
                 schemas,
+                world,
                 sessions: Arc::new(RwLock::new(HashMap::new())),
             };
 
@@ -611,7 +644,9 @@ impl GameServer {
                         staged_in_reliable = incoming_seq;
                     }
                 }
-                ch_index @ (ACTOR_CHANNEL_INDEX | PRI_CHANNEL_INDEX) => {
+                ch_index @ (ACTOR_CHANNEL_INDEX
+                | PLAYABLE_PAWN_CHANNEL_INDEX
+                | PRI_CHANNEL_INDEX) => {
                     if ch_index == ACTOR_CHANNEL_INDEX
                         && self.config.session.enable_simulated_replication
                     {
@@ -629,8 +664,14 @@ impl GameServer {
                                 let open_layout = bunch.header.flags.b_open.then_some(layout);
                                 match ActorBunchCodec::decode_bunch(bunch, cache, open_layout) {
                                     Ok(decoded) => {
-                                        staged_replication
-                                            .apply_inbound_actor_bunch(ch_index, &decoded);
+                                        let move_replies = staged_replication
+                                            .process_inbound_actor_bunch(
+                                                ch_index,
+                                                &decoded,
+                                                &self.schemas,
+                                                &self.world,
+                                            )?;
+                                        staged_reply_actor_bunches.extend(move_replies);
                                     }
                                     Err(err) => {
                                         debug!(
@@ -688,10 +729,11 @@ impl GameServer {
                 && !staged_replication.real_channels_opened
             {
                 info!(
-                    "🎉 Client {} satisfied NMT_Have ({}/{}) + NMT_MapLoaded + NMT_Join — emitting UActorChannel opens (ch=3, 4, 57, 61, 80, 81)",
+                    "🎉 Client {} satisfied NMT_Have ({}/{}) + NMT_MapLoaded + NMT_Join — emitting UActorChannel opens (ch=3, 4, 5, 45, 46, 57, 61, 80, 81; playable={})",
                     src,
                     staged_acked_guids.len(),
-                    self.schemas.manifest.entries.len()
+                    self.schemas.manifest.entries.len(),
+                    staged_replication.playable_pawn_mode
                 );
                 staged_reply_actor_bunches
                     .extend(staged_replication.open_real_actor_channels(&self.schemas)?);
@@ -817,13 +859,15 @@ fn get_or_insert_session<'a>(
     }
     let session = sessions.entry(src).or_insert_with(|| {
         let session_id = rand_session_id();
-        ClientSession::new(
+        let mut s = ClientSession::new(
             src,
             session_id,
             &config.level_url,
             &config.game_class,
             config.net_speed,
-        )
+        );
+        s.replication.playable_pawn_mode = config.session.enable_playable_pawn;
+        s
     });
     session.last_seen = Instant::now();
     session
@@ -975,6 +1019,28 @@ fn resolve_schemas(upk_dir: Option<&Path>) -> Result<Arc<ActorReplicationSchemas
         }
         Some(dir) => Ok(Arc::new(ActorReplicationSchemas::from_upk_dir(dir)?)),
         None => Ok(Arc::new(ActorReplicationSchemas::hermetic())),
+    }
+}
+
+static DEFAULT_WORLD_COLLISION_CACHE: OnceLock<
+    std::result::Result<Arc<WorldCollisionScene>, String>,
+> = OnceLock::new();
+
+fn resolve_world_collision(upk_dir: Option<&Path>) -> Result<Arc<WorldCollisionScene>> {
+    match upk_dir {
+        Some(dir) if dir == Path::new(DEFAULT_PALADINS_UPK_DIR) => {
+            let cached = DEFAULT_WORLD_COLLISION_CACHE.get_or_init(|| {
+                WorldCollisionScene::from_upk_dir(dir)
+                    .map(Arc::new)
+                    .map_err(|e| e.to_string())
+            });
+            cached
+                .as_ref()
+                .map(Arc::clone)
+                .map_err(|msg| anyhow!("Failed to load default world collision: {msg}"))
+        }
+        Some(dir) => Ok(Arc::new(WorldCollisionScene::from_upk_dir(dir)?)),
+        None => Ok(Arc::new(WorldCollisionScene::hermetic())),
     }
 }
 

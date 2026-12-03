@@ -35,8 +35,8 @@ pub use chunk::{
 };
 pub use collision::{
     extract_body_setup_collision, extract_brush_component_collision, extract_package_collision,
-    parse_aggregate_geom, AggregateGeometry, BoxElem, CollisionExport, ConvexHull, RaycastHit,
-    SphereElem, SphylElem,
+    extract_world_collision, parse_aggregate_geom, AggregateGeometry, BoxElem, CollisionExport,
+    ConvexHull, RaycastHit, SphereElem, SphylElem, WorldCollisionExport,
 };
 pub use error::ExtractError;
 pub use export::{ExportTable, ObjectExport};

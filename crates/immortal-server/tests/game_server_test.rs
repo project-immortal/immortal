@@ -21,9 +21,11 @@ use immortal_server::{
     ActorReplicationSchemas, GameServer, GameServerConfig, ReplicationPayload,
     ARCHWAY_FERNANDO_SPAWN_X, ARCHWAY_FERNANDO_SPAWN_Y, ARCHWAY_FERNANDO_SPAWN_Z,
     ARCHWAY_FERNANDO_YAW, BOT_PRI_CHANNEL_INDEX, DEVICE_FERNANDO_FLAME_LANCE,
-    FERNANDO_DEFAULT_TEAM, GRI_CHANNEL_INDEX, PHYS_WALKING, PLAYER_CONTROLLER_CHANNEL_INDEX,
-    PLAYER_PAWN_CHANNEL_INDEX, PRI_CHANNEL_INDEX, ROLE_AUTONOMOUS_PROXY, STATE_NAME_SPECTATING,
-    TASK_FORCE_CHANNEL_INDEX, TG_GAME_TYPE_SHOOTING_RANGE,
+    EFFECT_MANAGER_CHANNEL_INDEX, FERNANDO_DEFAULT_TEAM, GRI_CHANNEL_INDEX, PHYS_WALKING,
+    PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX, PLAYABLE_PAWN_CHANNEL_INDEX,
+    PLAYER_CONTROLLER_CHANNEL_INDEX, PLAYER_FERNANDO_SPAWN_X, PLAYER_FERNANDO_SPAWN_Y,
+    PLAYER_FERNANDO_SPAWN_Z, PLAYER_PAWN_CHANNEL_INDEX, PRI_CHANNEL_INDEX, ROLE_AUTONOMOUS_PROXY,
+    STATE_NAME_PLAYER_WALKING, TASK_FORCE_CHANNEL_INDEX, TG_GAME_TYPE_SHOOTING_RANGE,
 };
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -757,7 +759,7 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
     let s6 = Ue3Packet::decode(&buf[..n]).unwrap();
     assert!(s6.bunches.is_empty());
 
-    // 8. Send 0x09 NMT_Join -> receive authentic UActorChannel opens (ch=3, 57, 4, 61, 80, 81) + 2 follow-ups
+    // 8. Send 0x09 NMT_Join -> receive authentic UActorChannel opens (ch=3, 57, 4, 45, 61, 5, 46, 80, 81) + 3 follow-ups
     let mut c7 = Ue3Packet::new(prefix, client_pkt_id);
     client_pkt_id += 1;
     c7.acks.push(s6.packet_id);
@@ -768,10 +770,10 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
     let mut actor_open_bunches = BTreeMap::new();
     let mut actor_followup_bunches = BTreeMap::new();
     let mut last_server_pkt_id = s6.packet_id;
-    while actor_open_bunches.len() < 6 || actor_followup_bunches.len() < 2 {
+    while actor_open_bunches.len() < 9 || actor_followup_bunches.len() < 3 {
         let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
             .await
-            .expect("Timeout waiting for UActorChannel opens (ch=3, 4, 57, 61, 80, 81)")
+            .expect("Timeout waiting for UActorChannel opens (ch=3, 4, 5, 45, 46, 57, 61, 80, 81)")
             .unwrap();
         let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
         last_server_pkt_id = pkt.packet_id;
@@ -789,6 +791,9 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
     for ch in [
         PLAYER_CONTROLLER_CHANNEL_INDEX,
         PLAYER_PAWN_CHANNEL_INDEX,
+        PLAYABLE_PAWN_CHANNEL_INDEX,
+        EFFECT_MANAGER_CHANNEL_INDEX,
+        PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX,
         TASK_FORCE_CHANNEL_INDEX,
         BOT_PRI_CHANNEL_INDEX,
         PRI_CHANNEL_INDEX,
@@ -852,7 +857,7 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
                 && matches!(
                     params.first().and_then(|p| p.values.as_ref()).and_then(|v| v.first()),
                     Some(NetValue::Name(NetName::Hardcoded(state_id)))
-                        if *state_id == STATE_NAME_SPECTATING
+                        if *state_id == STATE_NAME_PLAYER_WALKING
                 )
     )));
 
@@ -871,6 +876,32 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
             value: NetValue::Object(ObjectRef::DynamicChannel(80)),
             ..
         } if name == "PlayerReplicationInfo"
+    )));
+    assert!(pc_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property {
+            name,
+            value: NetValue::Object(ObjectRef::DynamicChannel(5)),
+            ..
+        } if name == "Pawn"
+    )));
+    assert!(pc_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Rpc { name, params, .. }
+            if name == "ClientRestart"
+                && matches!(
+                    params.first().and_then(|p| p.values.as_ref()).and_then(|v| v.first()),
+                    Some(NetValue::Object(ObjectRef::DynamicChannel(5)))
+                )
+    )));
+    assert!(pc_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Rpc { name, params, .. }
+            if name == "ClientSetViewTarget"
+                && matches!(
+                    params.first().and_then(|p| p.values.as_ref()).and_then(|v| v.first()),
+                    Some(NetValue::Object(ObjectRef::DynamicChannel(5)))
+                )
     )));
     assert!(pc_followup.items.iter().any(|it| matches!(
         it,
@@ -965,6 +996,106 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
             ..
         } if name == "PlayerReplicationInfo"
     )));
+    assert!(pawn_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property {
+            name,
+            value: NetValue::Object(ObjectRef::DynamicChannel(45)),
+            ..
+        } if name == "r_EffectManager"
+    )));
+
+    // Decode ch=5 playable TgPawn_Fernando + ch=45/46 TgEffectManager
+    let playable_decoded = ActorBunchCodec::decode_bunch(
+        actor_open_bunches
+            .get(&PLAYABLE_PAWN_CHANNEL_INDEX)
+            .unwrap(),
+        pawn_cache,
+        Some(pawn_layout),
+    )
+    .expect("ch=5 playable TgPawn_Fernando must decode with 0 leftover bits");
+    assert_eq!(
+        playable_decoded.open_header.as_ref().unwrap().location,
+        Some([
+            PLAYER_FERNANDO_SPAWN_X,
+            PLAYER_FERNANDO_SPAWN_Y,
+            PLAYER_FERNANDO_SPAWN_Z,
+        ])
+    );
+    assert!(playable_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property {
+            name,
+            value: NetValue::Object(ObjectRef::DynamicChannel(3)),
+            ..
+        } if name == "Controller"
+    )));
+    assert!(playable_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property {
+            name,
+            value: NetValue::Object(ObjectRef::DynamicChannel(3)),
+            ..
+        } if name == "Owner"
+    )));
+    assert!(playable_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property { name, value: NetValue::Bool(true), .. } if name == "bNetOwner"
+    )));
+    assert!(playable_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property { name, value: NetValue::Enum(v), .. }
+            if name == "Role" && *v == ROLE_AUTONOMOUS_PROXY
+    )));
+
+    let playable_followup = ActorBunchCodec::decode_bunch(
+        actor_followup_bunches
+            .get(&PLAYABLE_PAWN_CHANNEL_INDEX)
+            .unwrap(),
+        pawn_cache,
+        None,
+    )
+    .expect("ch=5 follow-up must decode with 0 leftover bits");
+    assert!(playable_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property {
+            name,
+            value: NetValue::Object(ObjectRef::DynamicChannel(80)),
+            ..
+        } if name == "PlayerReplicationInfo"
+    )));
+    assert!(playable_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property {
+            name,
+            value: NetValue::Object(ObjectRef::DynamicChannel(46)),
+            ..
+        } if name == "r_EffectManager"
+    )));
+
+    for (em_ch, expected_pawn_ch) in [
+        (EFFECT_MANAGER_CHANNEL_INDEX, PLAYER_PAWN_CHANNEL_INDEX),
+        (
+            PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX,
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+        ),
+    ] {
+        let (em_cache, em_layout) = expected_schemas.for_channel(em_ch).unwrap();
+        let em_decoded = ActorBunchCodec::decode_bunch(
+            actor_open_bunches.get(&em_ch).unwrap(),
+            em_cache,
+            Some(em_layout),
+        )
+        .expect("TgEffectManager must decode with 0 leftover bits");
+        assert!(em_decoded.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(ch)),
+                ..
+            } if name == "r_Owner" && *ch == expected_pawn_ch
+        )));
+    }
 
     let (bot_pri_cache, bot_pri_layout) =
         expected_schemas.for_channel(BOT_PRI_CHANNEL_INDEX).unwrap();
@@ -1080,6 +1211,7 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
     .unwrap();
 
     let mut c8 = Ue3Packet::new(prefix, client_pkt_id);
+    client_pkt_id += 1;
     c8.acks.push(last_server_pkt_id);
     c8.bunches.push(c2s_actor_bunch);
     client_socket.send(&c8.encode().unwrap()).await.unwrap();
@@ -1089,7 +1221,7 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
         .expect("Timeout waiting for ch=3 ACK + r_fServerTimeStamp heartbeat")
         .unwrap();
     let s8 = Ue3Packet::decode(&buf[..n]).unwrap();
-    assert_eq!(s8.acks, vec![client_pkt_id]);
+    assert_eq!(s8.acks, vec![client_pkt_id - 1]);
     assert_eq!(s8.bunches.len(), 1);
     assert_eq!(
         s8.bunches[0].header.ch_index,
@@ -1102,6 +1234,136 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
         it,
         ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
             if name == "r_fServerTimeStamp" && *v >= 96.0
+    )));
+
+    // 10. Send C->S ch=3 ServerMove (valid courtyard step) -> assert ClientAckGoodMove
+    let move_rep = pc_cache
+        .fields()
+        .find(|f| f.name == "ServerMove")
+        .unwrap()
+        .rep_index;
+    let valid_move_bunch = ActorBunchCodec::encode_to_bunch(
+        PLAYER_CONTROLLER_CHANNEL_INDEX,
+        0,
+        false,
+        pc_cache,
+        &ActorBunch {
+            open_header: None,
+            items: vec![ReplicatedItem::Rpc {
+                rep_index: move_rep,
+                name: "ServerMove".to_string(),
+                params: vec![
+                    RpcParamValue {
+                        name: "TimeStamp".to_string(),
+                        values: Some(vec![NetValue::Float(100.5)]),
+                    },
+                    RpcParamValue {
+                        name: "InAccel".to_string(),
+                        values: Some(vec![NetValue::Vector([400.0, 0.0, 0.0])]),
+                    },
+                    RpcParamValue {
+                        name: "ClientLoc".to_string(),
+                        values: Some(vec![NetValue::Vector([
+                            PLAYER_FERNANDO_SPAWN_X + 10.0,
+                            PLAYER_FERNANDO_SPAWN_Y,
+                            PLAYER_FERNANDO_SPAWN_Z,
+                        ])]),
+                    },
+                    RpcParamValue {
+                        name: "MoveFlags".to_string(),
+                        values: Some(vec![NetValue::Byte(0)]),
+                    },
+                    RpcParamValue {
+                        name: "ClientRoll".to_string(),
+                        values: Some(vec![NetValue::Byte(0)]),
+                    },
+                    RpcParamValue {
+                        name: "View".to_string(),
+                        values: Some(vec![NetValue::Int(0)]),
+                    },
+                ],
+            }],
+        },
+    )
+    .unwrap();
+    let mut c9 = Ue3Packet::new(prefix, client_pkt_id);
+    client_pkt_id += 1;
+    c9.acks.push(s8.packet_id);
+    c9.bunches.push(valid_move_bunch);
+    client_socket.send(&c9.encode().unwrap()).await.unwrap();
+
+    let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+        .await
+        .expect("Timeout waiting for ClientAckGoodMove")
+        .unwrap();
+    let s9 = Ue3Packet::decode(&buf[..n]).unwrap();
+    let s9_decoded = ActorBunchCodec::decode_bunch(&s9.bunches[0], pc_cache, None)
+        .expect("ClientAckGoodMove must decode with 0 leftover bits");
+    assert!(s9_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Rpc { name, .. } if name == "ClientAckGoodMove"
+    )));
+
+    // 11. Send C->S ch=3 ServerMove (extreme teleport) -> assert ShortClientAdjustPosition
+    let teleport_move_bunch = ActorBunchCodec::encode_to_bunch(
+        PLAYER_CONTROLLER_CHANNEL_INDEX,
+        0,
+        false,
+        pc_cache,
+        &ActorBunch {
+            open_header: None,
+            items: vec![ReplicatedItem::Rpc {
+                rep_index: move_rep,
+                name: "ServerMove".to_string(),
+                params: vec![
+                    RpcParamValue {
+                        name: "TimeStamp".to_string(),
+                        values: Some(vec![NetValue::Float(100.516)]),
+                    },
+                    RpcParamValue {
+                        name: "InAccel".to_string(),
+                        values: Some(vec![NetValue::Vector([0.0, 0.0, 0.0])]),
+                    },
+                    RpcParamValue {
+                        name: "ClientLoc".to_string(),
+                        values: Some(vec![NetValue::Vector([
+                            9999.0,
+                            0.0,
+                            PLAYER_FERNANDO_SPAWN_Z,
+                        ])]),
+                    },
+                    RpcParamValue {
+                        name: "MoveFlags".to_string(),
+                        values: Some(vec![NetValue::Byte(0)]),
+                    },
+                    RpcParamValue {
+                        name: "ClientRoll".to_string(),
+                        values: Some(vec![NetValue::Byte(0)]),
+                    },
+                    RpcParamValue {
+                        name: "View".to_string(),
+                        values: Some(vec![NetValue::Int(0)]),
+                    },
+                ],
+            }],
+        },
+    )
+    .unwrap();
+    let mut c10 = Ue3Packet::new(prefix, client_pkt_id);
+    c10.acks.push(s9.packet_id);
+    c10.bunches.push(teleport_move_bunch);
+    client_socket.send(&c10.encode().unwrap()).await.unwrap();
+
+    let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+        .await
+        .expect("Timeout waiting for ShortClientAdjustPosition")
+        .unwrap();
+    let s10 = Ue3Packet::decode(&buf[..n]).unwrap();
+    let s10_decoded = ActorBunchCodec::decode_bunch(&s10.bunches[0], pc_cache, None)
+        .expect("ShortClientAdjustPosition must decode with 0 leftover bits");
+    assert!(s10_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Rpc { name, .. } if name == "ShortClientAdjustPosition"
     )));
 
     server_handle.shutdown().await.unwrap();

@@ -16,6 +16,9 @@ use crate::fstring::read_fstring;
 use crate::index::PackageIndex;
 use crate::name::{FName, NameTable};
 
+/// `RF_HasStack`: `UObject` export serializes an `FStateFrame` before `ObjectPropertyHeader`.
+pub const RF_HAS_STACK: u64 = 0x0200_0000_0000_0000;
+
 /// Header preceding the tagged `FPropertyTag` chain in a serialized `UObject` export.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ObjectPropertyHeader {
@@ -166,7 +169,27 @@ pub fn read_object_properties(
     name_table: &NameTable,
     is_component: bool,
 ) -> Result<(ObjectPropertyHeader, Vec<FPropertyTag>, usize), ExtractError> {
+    read_object_properties_with_flags(raw_export, name_table, is_component, 0)
+}
+
+/// Reads an `FObject` export's pre-property header (skipping `FStateFrame` when
+/// `RF_HAS_STACK` is set in `object_flags`) and tagged `FPropertyTag` chain.
+pub fn read_object_properties_with_flags(
+    raw_export: &[u8],
+    name_table: &NameTable,
+    is_component: bool,
+    object_flags: u64,
+) -> Result<(ObjectPropertyHeader, Vec<FPropertyTag>, usize), ExtractError> {
     let mut cursor = Cursor::new(raw_export);
+    if (object_flags & RF_HAS_STACK) != 0 {
+        let node = cursor.read_i32::<LittleEndian>()?;
+        let _state_node = cursor.read_i32::<LittleEndian>()?;
+        let _probe_mask = cursor.read_u64::<LittleEndian>()?;
+        let _latent_action = cursor.read_u16::<LittleEndian>()?;
+        if node != 0 {
+            let _offset = cursor.read_i32::<LittleEndian>()?;
+        }
+    }
     let header = ObjectPropertyHeader::read(&mut cursor, is_component)?;
     let tags = read_property_chain(&mut cursor, name_table)?;
     let consumed = cursor.position() as usize;

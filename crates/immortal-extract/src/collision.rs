@@ -18,7 +18,8 @@ use crate::index::PackageIndex;
 use crate::name::NameTable;
 use crate::package::UpkPackage;
 use crate::property::{
-    find_property, read_object_properties, FPropertyTag, PropertyValue, StructValue,
+    find_property, read_object_properties, read_object_properties_with_flags, FPropertyTag,
+    PropertyValue, StructValue,
 };
 
 const IDENTITY_MATRIX: [[f32; 4]; 4] = [
@@ -101,6 +102,15 @@ pub struct CollisionExport {
     pub object_name: String,
     pub full_path: String,
     pub geometry: AggregateGeometry,
+}
+
+/// World-space `UBrushComponent` collision geometry translated by its parent actor's `Location`
+/// along with the parent actor's `m_bCanBaseOn` flag (`ADOPT-03`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WorldCollisionExport {
+    pub export: CollisionExport,
+    pub world_location: [f32; 3],
+    pub m_b_can_base_on: bool,
 }
 
 #[inline]
@@ -186,6 +196,44 @@ impl ConvexHull {
     /// Validates hull closure: every vertex lies on or inside every half-space plane within `epsilon`.
     pub fn validate_closure(&self, epsilon: f32) -> bool {
         self.max_plane_violation() <= epsilon
+    }
+
+    /// Returns a copy of this convex hull translated into world space by `offset`.
+    pub fn translated(&self, offset: [f32; 3]) -> Self {
+        let vertices = self
+            .vertices
+            .iter()
+            .map(|v| [v[0] + offset[0], v[1] + offset[1], v[2] + offset[2]])
+            .collect();
+        let plane_equations = self
+            .plane_equations
+            .iter()
+            .map(|p| {
+                [
+                    p[0],
+                    p[1],
+                    p[2],
+                    p[3] - (p[0] * offset[0] + p[1] * offset[1] + p[2] * offset[2]),
+                ]
+            })
+            .collect();
+        Self {
+            vertices,
+            permuted_planes: self.permuted_planes.clone(),
+            edge_directions: self.edge_directions.clone(),
+            face_normals: self.face_normals.clone(),
+            plane_equations,
+            aabb_min: [
+                self.aabb_min[0] + offset[0],
+                self.aabb_min[1] + offset[1],
+                self.aabb_min[2] + offset[2],
+            ],
+            aabb_max: [
+                self.aabb_max[0] + offset[0],
+                self.aabb_max[1] + offset[1],
+                self.aabb_max[2] + offset[2],
+            ],
+        }
     }
 
     /// Returns `true` if `point` lies inside (or within `epsilon` of) this convex hull.
@@ -510,6 +558,50 @@ impl SphylElem {
 }
 
 impl AggregateGeometry {
+    /// Returns a copy of this `AggregateGeometry` translated into world space by `offset`.
+    pub fn translated(&self, offset: [f32; 3]) -> Self {
+        let translate_tm = |mut tm: [[f32; 4]; 4]| {
+            tm[3][0] += offset[0];
+            tm[3][1] += offset[1];
+            tm[3][2] += offset[2];
+            tm
+        };
+        Self {
+            convex_hulls: self
+                .convex_hulls
+                .iter()
+                .map(|h| h.translated(offset))
+                .collect(),
+            boxes: self
+                .boxes
+                .iter()
+                .map(|b| {
+                    let mut out = b.clone();
+                    out.transform = translate_tm(out.transform);
+                    out
+                })
+                .collect(),
+            spheres: self
+                .spheres
+                .iter()
+                .map(|s| {
+                    let mut out = s.clone();
+                    out.transform = translate_tm(out.transform);
+                    out
+                })
+                .collect(),
+            sphyls: self
+                .sphyls
+                .iter()
+                .map(|c| {
+                    let mut out = c.clone();
+                    out.transform = translate_tm(out.transform);
+                    out
+                })
+                .collect(),
+        }
+    }
+
     /// Returns `true` if all convex hulls satisfy hull closure within `epsilon`.
     pub fn validate_closure(&self, epsilon: f32) -> bool {
         self.convex_hulls
@@ -955,6 +1047,82 @@ pub fn extract_package_collision<R: Read + Seek>(
     Ok(results)
 }
 
+/// Extracts all `BrushComponent` collision geometries from a UPK package translated into
+/// world space by their outer actor's `Location`, along with `m_bCanBaseOn`.
+pub fn extract_world_collision<R: Read + Seek>(
+    package: &mut UpkPackage<R>,
+) -> Result<Vec<WorldCollisionExport>, ExtractError> {
+    let (name_table, import_table, export_table) = package.read_tables()?;
+    let mut results = Vec::new();
+
+    for (idx, exp) in export_table.entries().iter().enumerate() {
+        let Some(class_name) = exp.resolve_class_name(&name_table, &import_table, &export_table)
+        else {
+            continue;
+        };
+
+        if !class_name.eq_ignore_ascii_case("brushcomponent") {
+            continue;
+        }
+
+        let mut world_location = [0.0f32; 3];
+        let mut m_b_can_base_on = true;
+        if let Some(outer_idx) = exp.outer_index.to_export_index() {
+            if let Some(outer_exp) = export_table.entries().get(outer_idx) {
+                if let Ok(outer_raw) = package.read_export_data(outer_exp) {
+                    if let Ok((_, outer_tags, _)) = read_object_properties_with_flags(
+                        &outer_raw,
+                        &name_table,
+                        false,
+                        outer_exp.object_flags,
+                    ) {
+                        if let Some(PropertyValue::Struct {
+                            data: StructValue::Vector(loc),
+                            ..
+                        }) = find_property(&outer_tags, "Location").map(|t| &t.value)
+                        {
+                            world_location = *loc;
+                        }
+                        if let Some(PropertyValue::Bool(b)) =
+                            find_property(&outer_tags, "m_bCanBaseOn").map(|t| &t.value)
+                        {
+                            m_b_can_base_on = *b;
+                        }
+                    }
+                }
+            }
+        }
+
+        let raw = package.read_export_data(exp)?;
+        let local_geom = extract_brush_component_collision(&raw, &name_table)?;
+        let geometry = local_geom.translated(world_location);
+
+        let object_name = exp
+            .resolve_object_name(&name_table)
+            .unwrap_or_else(|| format!("Export_{idx}"));
+        let full_path = package.resolve_full_path(
+            &name_table,
+            &import_table,
+            &export_table,
+            PackageIndex::from_export_index(idx),
+        );
+
+        results.push(WorldCollisionExport {
+            export: CollisionExport {
+                export_index: idx,
+                class_name,
+                object_name,
+                full_path,
+                geometry,
+            },
+            world_location,
+            m_b_can_base_on,
+        });
+    }
+
+    Ok(results)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1171,5 +1339,32 @@ mod tests {
         };
         assert!(!hull.validate_closure(0.1));
         assert!((hull.max_plane_violation() - 5.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_convex_hull_translated_preserves_closure_and_shifts_queries() {
+        let (names, payload) = build_synthetic_brush_component_payload();
+        let geom = extract_brush_component_collision(&payload, &names).unwrap();
+        let offset = [1000.0, -500.0, 200.0];
+        let shifted = geom.translated(offset);
+
+        assert!(shifted.validate_closure(1e-4));
+        let hull = &shifted.convex_hulls[0];
+        assert_eq!(hull.aabb_min, [1000.0, -550.0, 200.0]);
+        assert_eq!(hull.aabb_max, [1100.0, -450.0, 400.0]);
+        assert!(hull.contains_point([1050.0, -500.0, 300.0], 1e-4));
+        assert!(!hull.contains_point([50.0, 0.0, 100.0], 1e-4));
+
+        let hit = shifted
+            .raycast([1250.0, -500.0, 300.0], [-1.0, 0.0, 0.0], 500.0)
+            .expect("Expected translated raycast hit on X=1100");
+        assert!((hit.distance - 150.0).abs() < 1e-4);
+        assert!((hit.point[0] - 1100.0).abs() < 1e-4);
+
+        let sweep = shifted
+            .sphere_sweep([1250.0, -500.0, 300.0], [-1.0, 0.0, 0.0], 10.0, 500.0)
+            .expect("Expected translated sphere sweep hit on X=1110");
+        assert!((sweep.distance - 140.0).abs() < 1e-4);
+        assert!((sweep.point[0] - 1110.0).abs() < 1e-4);
     }
 }
