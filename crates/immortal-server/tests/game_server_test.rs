@@ -21,11 +21,13 @@ use immortal_server::{
     ActorReplicationSchemas, GameServer, GameServerConfig, ReplicationPayload,
     ARCHWAY_FERNANDO_SPAWN_X, ARCHWAY_FERNANDO_SPAWN_Y, ARCHWAY_FERNANDO_SPAWN_Z,
     ARCHWAY_FERNANDO_YAW, BOT_PRI_CHANNEL_INDEX, DEVICE_FERNANDO_FLAME_LANCE,
-    EFFECT_MANAGER_CHANNEL_INDEX, FERNANDO_DEFAULT_TEAM, GRI_CHANNEL_INDEX, PHYS_WALKING,
-    PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX, PLAYABLE_PAWN_CHANNEL_INDEX,
-    PLAYER_CONTROLLER_CHANNEL_INDEX, PLAYER_FERNANDO_SPAWN_X, PLAYER_FERNANDO_SPAWN_Y,
-    PLAYER_FERNANDO_SPAWN_Z, PLAYER_PAWN_CHANNEL_INDEX, PRI_CHANNEL_INDEX, ROLE_AUTONOMOUS_PROXY,
-    STATE_NAME_PLAYER_WALKING, TASK_FORCE_CHANNEL_INDEX, TG_GAME_TYPE_SHOOTING_RANGE,
+    EFFECT_MANAGER_CHANNEL_INDEX, ENEMY_TASK_FORCE_CHANNEL_INDEX, EQP_AUTO, FERNANDO_DEFAULT_TEAM,
+    FLAME_LANCE_CHANNEL_INDEX, FLAME_LANCE_MAX_AMMO, GRI_CHANNEL_INDEX,
+    INVENTORY_MANAGER_CHANNEL_INDEX, PHYS_WALKING, PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX,
+    PLAYABLE_PAWN_CHANNEL_INDEX, PLAYER_CONTROLLER_CHANNEL_INDEX, PLAYER_FERNANDO_SPAWN_X,
+    PLAYER_FERNANDO_SPAWN_Y, PLAYER_FERNANDO_SPAWN_Z, PLAYER_PAWN_CHANNEL_INDEX, PRI_CHANNEL_INDEX,
+    ROLE_AUTONOMOUS_PROXY, STATE_NAME_PLAYER_WALKING, TASK_FORCE_CHANNEL_INDEX,
+    TG_GAME_TYPE_SHOOTING_RANGE,
 };
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -759,7 +761,7 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
     let s6 = Ue3Packet::decode(&buf[..n]).unwrap();
     assert!(s6.bunches.is_empty());
 
-    // 8. Send 0x09 NMT_Join -> receive authentic UActorChannel opens (ch=3, 57, 4, 45, 61, 5, 46, 80, 81) + 3 follow-ups
+    // 8. Send 0x09 NMT_Join -> receive authentic UActorChannel opens (12 channels) + 4 follow-ups
     let mut c7 = Ue3Packet::new(prefix, client_pkt_id);
     client_pkt_id += 1;
     c7.acks.push(s6.packet_id);
@@ -770,10 +772,10 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
     let mut actor_open_bunches = BTreeMap::new();
     let mut actor_followup_bunches = BTreeMap::new();
     let mut last_server_pkt_id = s6.packet_id;
-    while actor_open_bunches.len() < 9 || actor_followup_bunches.len() < 3 {
+    while actor_open_bunches.len() < 12 || actor_followup_bunches.len() < 4 {
         let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
             .await
-            .expect("Timeout waiting for UActorChannel opens (ch=3, 4, 5, 45, 46, 57, 61, 80, 81)")
+            .expect("Timeout waiting for UActorChannel opens (ch=3, 4, 5, 45, 46, 47, 48, 57, 61, 70, 80, 81)")
             .unwrap();
         let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
         last_server_pkt_id = pkt.packet_id;
@@ -794,8 +796,11 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
         PLAYABLE_PAWN_CHANNEL_INDEX,
         EFFECT_MANAGER_CHANNEL_INDEX,
         PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX,
+        INVENTORY_MANAGER_CHANNEL_INDEX,
+        FLAME_LANCE_CHANNEL_INDEX,
         TASK_FORCE_CHANNEL_INDEX,
         BOT_PRI_CHANNEL_INDEX,
+        ENEMY_TASK_FORCE_CHANNEL_INDEX,
         PRI_CHANNEL_INDEX,
         GRI_CHANNEL_INDEX,
     ] {
@@ -1071,6 +1076,95 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
             value: NetValue::Object(ObjectRef::DynamicChannel(46)),
             ..
         } if name == "r_EffectManager"
+    )));
+    assert!(playable_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property {
+            name,
+            value: NetValue::Object(ObjectRef::DynamicChannel(47)),
+            ..
+        } if name == "InvManager"
+    )));
+    assert!(playable_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Rpc { name, params, .. }
+            if name == "ClientSetActiveWeapon"
+                && matches!(
+                    params.first().and_then(|p| p.values.as_ref()).and_then(|v| v.first()),
+                    Some(NetValue::Object(ObjectRef::DynamicChannel(48)))
+                )
+    )));
+
+    // Decode ch=47 TgInventoryManager_Player (open + follow-up) & ch=48 TgDevice_FernandoInhand
+    let (inv_cache, inv_layout) = expected_schemas
+        .for_channel(INVENTORY_MANAGER_CHANNEL_INDEX)
+        .unwrap();
+    let inv_decoded = ActorBunchCodec::decode_bunch(
+        actor_open_bunches
+            .get(&INVENTORY_MANAGER_CHANNEL_INDEX)
+            .unwrap(),
+        inv_cache,
+        Some(inv_layout),
+    )
+    .expect("ch=47 TgInventoryManager_Player must decode with 0 leftover bits");
+    assert_eq!(
+        inv_decoded.open_header.as_ref().unwrap().object_ref,
+        ObjectRef::Static(expected_schemas.archetypes.tg_inventory_manager_player)
+    );
+    let inv_followup = ActorBunchCodec::decode_bunch(
+        actor_followup_bunches
+            .get(&INVENTORY_MANAGER_CHANNEL_INDEX)
+            .unwrap(),
+        inv_cache,
+        None,
+    )
+    .expect("ch=47 follow-up must decode with 0 leftover bits");
+    assert!(inv_followup.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property {
+            name,
+            value: NetValue::Object(ObjectRef::DynamicChannel(48)),
+            ..
+        } if name == "InventoryChain"
+    )));
+
+    let (dev_cache, dev_layout) = expected_schemas
+        .for_channel(FLAME_LANCE_CHANNEL_INDEX)
+        .unwrap();
+    let dev_decoded = ActorBunchCodec::decode_bunch(
+        actor_open_bunches.get(&FLAME_LANCE_CHANNEL_INDEX).unwrap(),
+        dev_cache,
+        Some(dev_layout),
+    )
+    .expect("ch=48 TgDevice_FernandoInhand must decode with 0 leftover bits");
+    assert!(dev_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property { name, value: NetValue::Int(10774), .. } if name == "r_nDeviceId"
+    )));
+    assert!(dev_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property { name, value: NetValue::Enum(v), .. }
+            if name == "r_eEquippedAt" && *v == EQP_AUTO
+    )));
+    assert!(dev_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Rpc { name, .. } if name == "ClientGivenTo"
+    )));
+
+    let (enemy_tf_cache, enemy_tf_layout) = expected_schemas
+        .for_channel(ENEMY_TASK_FORCE_CHANNEL_INDEX)
+        .unwrap();
+    let enemy_tf_decoded = ActorBunchCodec::decode_bunch(
+        actor_open_bunches
+            .get(&ENEMY_TASK_FORCE_CHANNEL_INDEX)
+            .unwrap(),
+        enemy_tf_cache,
+        Some(enemy_tf_layout),
+    )
+    .expect("ch=70 Enemy TgRepInfo_TaskForce must decode with 0 leftover bits");
+    assert!(enemy_tf_decoded.items.iter().any(|it| matches!(
+        it,
+        ReplicatedItem::Property { name, value: NetValue::Int(2), .. } if name == "TeamIndex"
     )));
 
     for (em_ch, expected_pawn_ch) in [
@@ -1365,6 +1459,473 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
         it,
         ReplicatedItem::Rpc { name, .. } if name == "ShortClientAdjustPosition"
     )));
+
+    server_handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchase() {
+    let config = GameServerConfig {
+        bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+        upk_dir: None,
+        ..Default::default()
+    };
+    let schemas = ActorReplicationSchemas::hermetic();
+    let server_handle = GameServer::start(config).expect("Failed to start GameServer");
+    let server_addr = server_handle.local_addr();
+
+    let client_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    client_socket.connect(server_addr).await.unwrap();
+
+    let mut buf = [0u8; 2048];
+    let prefix: [u8; PCOM_PREFIX_LEN] = [0x00, 0x0D, 0xCE, 0x31, 0xC6, 0xF7];
+    let mut pkt_id: u16 = 0;
+    let mut ctrl_seq: u32 = 1;
+
+    // Helper: send single control bunch and read one packet
+    macro_rules! ctrl_step {
+        ($msg:expr, $open:expr, $ack:expr) => {{
+            let mut pkt = Ue3Packet::new(prefix, pkt_id);
+            pkt_id += 1;
+            if let Some(a) = $ack {
+                pkt.acks.push(a);
+            }
+            let b = if $open {
+                Bunch::control_open(ctrl_seq, $msg.encode())
+            } else {
+                Bunch::control(ctrl_seq, $msg.encode())
+            };
+            ctrl_seq += 1;
+            pkt.bunches.push(b);
+            client_socket.send(&pkt.encode().unwrap()).await.unwrap();
+            let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            Ue3Packet::decode(&buf[..n]).unwrap()
+        }};
+    }
+
+    let s0 = ctrl_step!(
+        ControlMessage::HandshakeStart {
+            platform_flag: 0x40
+        },
+        true,
+        None::<u16>
+    );
+    let challenge = match ControlMessage::decode(&s0.bunches[0].data).unwrap() {
+        ControlMessage::HandshakeChallenge { challenge } => challenge,
+        other => panic!("Expected HandshakeChallenge, got {other:?}"),
+    };
+    let s1 = ctrl_step!(
+        ControlMessage::HandshakeResponse {
+            crc_response: ue3_handshake_crc(challenge)
+        },
+        false,
+        Some(s0.packet_id)
+    );
+    let s2 = ctrl_step!(ControlMessage::ServerAuthRequest, false, Some(s1.packet_id));
+    let s3 = ctrl_step!(
+        ControlMessage::Hello {
+            min_net_ver: DEFAULT_ENGINE_MIN_NET_VERSION,
+            net_ver: DEFAULT_ENGINE_NET_VERSION,
+            is_little_endian: 1,
+        },
+        false,
+        Some(s2.packet_id)
+    );
+
+    let mut c4 = Ue3Packet::new(prefix, pkt_id);
+    pkt_id += 1;
+    c4.acks.push(s3.packet_id);
+    c4.bunches.push(Bunch::control(
+        ctrl_seq,
+        ControlMessage::NetSpeed { rate: 24000 }.encode(),
+    ));
+    ctrl_seq += 1;
+    c4.bunches.push(Bunch::control(
+        ctrl_seq,
+        ControlMessage::Login {
+            client_response: "0".to_string(),
+            url: "Shootingrange_P?Name=Player?Team=0?game=TgGame.TgGame_Paladins".to_string(),
+            unique_id: 0,
+            portal_id: 0,
+        }
+        .encode(),
+    ));
+    ctrl_seq += 1;
+    client_socket.send(&c4.encode().unwrap()).await.unwrap();
+
+    let mut guids = Vec::new();
+    let mut acks = Vec::new();
+    let mut saw_welcome = false;
+    while !saw_welcome {
+        let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
+        acks.push(pkt.packet_id);
+        for b in &pkt.bunches {
+            for m in ControlMessage::decode_all(&b.data, b.num_bits).unwrap() {
+                match m {
+                    ControlMessage::UsesOpt { guid, .. } => guids.push(guid),
+                    ControlMessage::Welcome { .. } => saw_welcome = true,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    let mut hw = BitWriter::new();
+    for g in guids {
+        ControlMessage::Have {
+            guid: g,
+            generation: 1,
+        }
+        .encode_into(&mut hw)
+        .unwrap();
+    }
+    let hbits = hw.num_bits();
+    let mut c5 = Ue3Packet::new(prefix, pkt_id);
+    pkt_id += 1;
+    c5.acks.append(&mut acks);
+    c5.bunches.push(Bunch::with_bits(
+        immortal_net::BunchHeader {
+            ch_index: CONTROL_CHANNEL_INDEX,
+            ch_type: Ue3ChannelType::Control,
+            flags: immortal_net::BunchFlags {
+                b_open: false,
+                b_close: false,
+                b_reliable: true,
+                b_partial: false,
+            },
+            ch_sequence: ctrl_seq,
+        },
+        hbits,
+        hw.into_bytes(),
+    ));
+    ctrl_seq += 1;
+    client_socket.send(&c5.encode().unwrap()).await.unwrap();
+    let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
+    let s5 = Ue3Packet::decode(&buf[..n]).unwrap();
+    let s6 = ctrl_step!(ControlMessage::MapLoaded, false, Some(s5.packet_id));
+
+    // Join and drain initial 16 actor bunches
+    let mut c_join = Ue3Packet::new(prefix, pkt_id);
+    pkt_id += 1;
+    c_join.acks.push(s6.packet_id);
+    c_join
+        .bunches
+        .push(Bunch::control(ctrl_seq, ControlMessage::Join.encode()));
+    client_socket.send(&c_join.encode().unwrap()).await.unwrap();
+    let mut init_count = 0usize;
+    let mut last_srv = s6.packet_id;
+    while init_count < 16 {
+        let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
+        last_srv = pkt.packet_id;
+        init_count += pkt.bunches.len();
+    }
+
+    // Fire Flame Lance from (1450, 239, 259) aimed +X toward archway Fernando at (1890, 239, 259)
+    let dev_cache = &schemas.device_fernando_inhand;
+    let fire_rep = dev_cache
+        .fields()
+        .find(|f| f.name == "ServerStartFire")
+        .unwrap()
+        .rep_index;
+    let fire_bunch = ActorBunchCodec::encode_to_bunch(
+        FLAME_LANCE_CHANNEL_INDEX,
+        1,
+        true,
+        dev_cache,
+        &ActorBunch {
+            open_header: None,
+            items: vec![ReplicatedItem::Rpc {
+                rep_index: fire_rep,
+                name: "ServerStartFire".to_string(),
+                params: vec![
+                    RpcParamValue {
+                        name: "MovementTimeStamp".to_string(),
+                        values: Some(vec![NetValue::Float(100.5)]),
+                    },
+                    RpcParamValue {
+                        name: "MovementInAccel".to_string(),
+                        values: Some(vec![NetValue::Vector([0.0, 0.0, 0.0])]),
+                    },
+                    RpcParamValue {
+                        name: "MovementClientLoc".to_string(),
+                        values: Some(vec![NetValue::Vector([1450.0, 239.0, 259.0])]),
+                    },
+                    RpcParamValue {
+                        name: "MovementNewFlags".to_string(),
+                        values: Some(vec![NetValue::Byte(0)]),
+                    },
+                    RpcParamValue {
+                        name: "MovementClientRoll".to_string(),
+                        values: Some(vec![NetValue::Byte(0)]),
+                    },
+                    RpcParamValue {
+                        name: "MovementView".to_string(),
+                        values: Some(vec![NetValue::Int(0)]),
+                    },
+                    RpcParamValue {
+                        name: "ClientFireRequestId".to_string(),
+                        values: Some(vec![NetValue::Int(1)]),
+                    },
+                    RpcParamValue {
+                        name: "ClientFireMode".to_string(),
+                        values: Some(vec![NetValue::Byte(0)]),
+                    },
+                    RpcParamValue {
+                        name: "HitActor".to_string(),
+                        values: None,
+                    },
+                    RpcParamValue {
+                        name: "StartTraceX".to_string(),
+                        values: Some(vec![NetValue::Float(1450.0)]),
+                    },
+                    RpcParamValue {
+                        name: "StartTraceY".to_string(),
+                        values: Some(vec![NetValue::Float(239.0)]),
+                    },
+                    RpcParamValue {
+                        name: "StartTraceZ".to_string(),
+                        values: Some(vec![NetValue::Float(259.0)]),
+                    },
+                    RpcParamValue {
+                        name: "EndTraceX".to_string(),
+                        values: Some(vec![NetValue::Float(1890.0)]),
+                    },
+                    RpcParamValue {
+                        name: "EndTraceY".to_string(),
+                        values: Some(vec![NetValue::Float(239.0)]),
+                    },
+                    RpcParamValue {
+                        name: "EndTraceZ".to_string(),
+                        values: Some(vec![NetValue::Float(259.0)]),
+                    },
+                    RpcParamValue {
+                        name: "nCompressedAimVector".to_string(),
+                        values: Some(vec![NetValue::Int(0)]),
+                    },
+                    RpcParamValue {
+                        name: "bFirstBurstShot".to_string(),
+                        values: Some(vec![NetValue::Bool(true)]),
+                    },
+                    RpcParamValue {
+                        name: "fAttackSpeedPercChange".to_string(),
+                        values: Some(vec![NetValue::Float(1.0)]),
+                    },
+                ],
+            }],
+        },
+    )
+    .unwrap();
+
+    let mut c_fire = Ue3Packet::new(prefix, pkt_id);
+    pkt_id += 1;
+    c_fire.acks.push(last_srv);
+    c_fire.bunches.push(fire_bunch);
+    client_socket.send(&c_fire.encode().unwrap()).await.unwrap();
+
+    let mut saw_ch4_hp = false;
+    let mut saw_ch61_hp = false;
+    let mut saw_ch48_ammo = false;
+    let mut saw_ch5_ammo = false;
+    while !(saw_ch4_hp && saw_ch61_hp && saw_ch48_ammo && saw_ch5_ammo) {
+        let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+            .await
+            .expect("Timeout waiting for Flame Lance damage + ammo updates")
+            .unwrap();
+        let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
+        last_srv = pkt.packet_id;
+        for b in &pkt.bunches {
+            let (cache, _) = schemas.for_channel(b.header.ch_index).unwrap();
+            let dec = ActorBunchCodec::decode_bunch(b, cache, None).unwrap();
+            match b.header.ch_index {
+                PLAYER_PAWN_CHANNEL_INDEX => {
+                    if dec.items.iter().any(|it| {
+                        matches!(
+                            it,
+                            ReplicatedItem::Property { name, value: NetValue::Int(4565), .. }
+                                if name == "Health"
+                        )
+                    }) {
+                        saw_ch4_hp = true;
+                    }
+                }
+                BOT_PRI_CHANNEL_INDEX => {
+                    if dec.items.iter().any(|it| {
+                        matches!(
+                            it,
+                            ReplicatedItem::Property { name, value: NetValue::Int(4565), .. }
+                                if name == "r_nHealthCurrent"
+                        )
+                    }) {
+                        saw_ch61_hp = true;
+                    }
+                }
+                FLAME_LANCE_CHANNEL_INDEX => {
+                    if dec.items.iter().any(|it| {
+                        matches!(
+                            it,
+                            ReplicatedItem::Property { name, value: NetValue::Int(99), .. }
+                                if name == "r_nAmmoClipCount"
+                        )
+                    }) {
+                        saw_ch48_ammo = true;
+                    }
+                }
+                PLAYABLE_PAWN_CHANNEL_INDEX
+                    if dec.items.iter().any(|it| {
+                        matches!(
+                            it,
+                            ReplicatedItem::Property {
+                                name,
+                                value: NetValue::Int(99),
+                                ..
+                            } if name == "r_nInHandCurrentAmmo"
+                        )
+                    }) =>
+                {
+                    saw_ch5_ammo = true;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // Stop fire + reload -> assert ammo restored to FLAME_LANCE_MAX_AMMO (100)
+    let stop_rep = dev_cache
+        .fields()
+        .find(|f| f.name == "ServerStopFire")
+        .unwrap()
+        .rep_index;
+    let reload_rep = dev_cache
+        .fields()
+        .find(|f| f.name == "ServerStartReload")
+        .unwrap()
+        .rep_index;
+    let reload_bunch = ActorBunchCodec::encode_to_bunch(
+        FLAME_LANCE_CHANNEL_INDEX,
+        2,
+        true,
+        dev_cache,
+        &ActorBunch {
+            open_header: None,
+            items: vec![
+                ReplicatedItem::Rpc {
+                    rep_index: stop_rep,
+                    name: "ServerStopFire".to_string(),
+                    params: vec![],
+                },
+                ReplicatedItem::Rpc {
+                    rep_index: reload_rep,
+                    name: "ServerStartReload".to_string(),
+                    params: vec![],
+                },
+            ],
+        },
+    )
+    .unwrap();
+    let mut c_rel = Ue3Packet::new(prefix, pkt_id);
+    pkt_id += 1;
+    c_rel.acks.push(last_srv);
+    c_rel.bunches.push(reload_bunch);
+    client_socket.send(&c_rel.encode().unwrap()).await.unwrap();
+
+    let mut saw_reload = false;
+    while !saw_reload {
+        let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
+        last_srv = pkt.packet_id;
+        for b in &pkt.bunches {
+            if b.header.ch_index == FLAME_LANCE_CHANNEL_INDEX {
+                let dec = ActorBunchCodec::decode_bunch(b, dev_cache, None).unwrap();
+                if dec.items.iter().any(|it| {
+                    matches!(
+                        it,
+                        ReplicatedItem::Property { name, value: NetValue::Int(v), .. }
+                            if name == "r_nAmmoClipCount" && *v == FLAME_LANCE_MAX_AMMO
+                    )
+                }) {
+                    saw_reload = true;
+                }
+            }
+        }
+    }
+
+    // Purchase item on ch=3 -> assert ch=80 r_nCredits = 250
+    let pc_cache = &schemas.player_controller;
+    let buy_rep = pc_cache
+        .fields()
+        .find(|f| f.name == "ServerPurchaseItem")
+        .unwrap()
+        .rep_index;
+    let buy_bunch = ActorBunchCodec::encode_to_bunch(
+        PLAYER_CONTROLLER_CHANNEL_INDEX,
+        1,
+        true,
+        pc_cache,
+        &ActorBunch {
+            open_header: None,
+            items: vec![ReplicatedItem::Rpc {
+                rep_index: buy_rep,
+                name: "ServerPurchaseItem".to_string(),
+                params: vec![
+                    RpcParamValue {
+                        name: "nLootTableId".to_string(),
+                        values: Some(vec![NetValue::Int(1)]),
+                    },
+                    RpcParamValue {
+                        name: "nLootTableItemId".to_string(),
+                        values: Some(vec![NetValue::Int(1001)]),
+                    },
+                    RpcParamValue {
+                        name: "nItemCount".to_string(),
+                        values: Some(vec![NetValue::Int(1)]),
+                    },
+                ],
+            }],
+        },
+    )
+    .unwrap();
+    let mut c_buy = Ue3Packet::new(prefix, pkt_id);
+    c_buy.acks.push(last_srv);
+    c_buy.bunches.push(buy_bunch);
+    client_socket.send(&c_buy.encode().unwrap()).await.unwrap();
+
+    let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
+    let s_buy = Ue3Packet::decode(&buf[..n]).unwrap();
+    let pri_cache = &schemas.rep_info_player;
+    assert!(s_buy.bunches.iter().any(|b| {
+        b.header.ch_index == PRI_CHANNEL_INDEX
+            && ActorBunchCodec::decode_bunch(b, pri_cache, None)
+                .unwrap()
+                .items
+                .iter()
+                .any(|it| {
+                    matches!(
+                        it,
+                        ReplicatedItem::Property { name, value: NetValue::Int(250), .. }
+                            if name == "r_nCredits"
+                    )
+                })
+    }));
 
     server_handle.shutdown().await.unwrap();
 }

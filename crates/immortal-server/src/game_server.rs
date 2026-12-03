@@ -10,7 +10,8 @@
 //! bounded session management (`MAX_SESSIONS`), and legacy `CPackUdp` dispatch.
 
 use crate::replication::{
-    ActorReplicationSchemas, ReplicationSession, PLAYABLE_PAWN_CHANNEL_INDEX, PRI_CHANNEL_INDEX,
+    ActorReplicationSchemas, ReplicationSession, FLAME_LANCE_CHANNEL_INDEX,
+    INVENTORY_MANAGER_CHANNEL_INDEX, PLAYABLE_PAWN_CHANNEL_INDEX, PRI_CHANNEL_INDEX,
 };
 use crate::world::WorldCollisionScene;
 use anyhow::{anyhow, Result};
@@ -646,6 +647,8 @@ impl GameServer {
                 }
                 ch_index @ (ACTOR_CHANNEL_INDEX
                 | PLAYABLE_PAWN_CHANNEL_INDEX
+                | INVENTORY_MANAGER_CHANNEL_INDEX
+                | FLAME_LANCE_CHANNEL_INDEX
                 | PRI_CHANNEL_INDEX) => {
                     if ch_index == ACTOR_CHANNEL_INDEX
                         && self.config.session.enable_simulated_replication
