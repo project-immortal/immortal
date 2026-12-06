@@ -645,6 +645,12 @@ impl Bunch {
     /// Server-to-client Channel 0 bunches use `b_open = false` and 1-based `ch_sequence`.
     pub fn control(ch_sequence: u32, data: Vec<u8>) -> Self {
         let num_bits = data.len() * 8;
+        Self::control_with_bits(ch_sequence, num_bits, data)
+    }
+
+    /// Creates a Channel 0 reliable control bunch with an explicit bit length `num_bits`.
+    /// Essential for non-byte-aligned control messages such as `NMT_MarshalPackage (0x27)` (`36 + N*8` bits).
+    pub fn control_with_bits(ch_sequence: u32, num_bits: usize, data: Vec<u8>) -> Self {
         Self {
             header: BunchHeader {
                 ch_index: CONTROL_CHANNEL_INDEX,

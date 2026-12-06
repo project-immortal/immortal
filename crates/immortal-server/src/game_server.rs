@@ -10,7 +10,7 @@
 //! bounded session management (`MAX_SESSIONS`), and legacy `CPackUdp` dispatch.
 
 use crate::replication::{
-    ActorReplicationSchemas, ReplicationSession, FLAME_LANCE_CHANNEL_INDEX,
+    is_fernando_device_channel, ActorReplicationSchemas, ReplicationSession,
     INVENTORY_MANAGER_CHANNEL_INDEX, PLAYABLE_PAWN_CHANNEL_INDEX, PRI_CHANNEL_INDEX,
 };
 use crate::world::WorldCollisionScene;
@@ -645,11 +645,13 @@ impl GameServer {
                         staged_in_reliable = incoming_seq;
                     }
                 }
-                ch_index @ (ACTOR_CHANNEL_INDEX
-                | PLAYABLE_PAWN_CHANNEL_INDEX
-                | INVENTORY_MANAGER_CHANNEL_INDEX
-                | FLAME_LANCE_CHANNEL_INDEX
-                | PRI_CHANNEL_INDEX) => {
+                ch_index
+                    if ch_index == ACTOR_CHANNEL_INDEX
+                        || ch_index == PLAYABLE_PAWN_CHANNEL_INDEX
+                        || ch_index == INVENTORY_MANAGER_CHANNEL_INDEX
+                        || ch_index == PRI_CHANNEL_INDEX
+                        || is_fernando_device_channel(ch_index) =>
+                {
                     if ch_index == ACTOR_CHANNEL_INDEX
                         && self.config.session.enable_simulated_replication
                     {
@@ -675,6 +677,9 @@ impl GameServer {
                                                 &self.world,
                                             )?;
                                         staged_reply_actor_bunches.extend(move_replies);
+                                        staged_reply_msgs.extend(
+                                            staged_replication.take_pending_control_messages(),
+                                        );
                                     }
                                     Err(err) => {
                                         debug!(
@@ -740,6 +745,10 @@ impl GameServer {
                 );
                 staged_reply_actor_bunches
                     .extend(staged_replication.open_real_actor_channels(&self.schemas)?);
+                if staged_replication.playable_pawn_mode {
+                    staged_reply_msgs
+                        .push(staged_replication.build_send_inventory_control_message());
+                }
             } else if !staged_replication.real_channels_opened {
                 debug!(
                     "Client {} joined — waiting for prerequisites (map_loaded={}, acked={}/{})",
@@ -785,7 +794,12 @@ impl GameServer {
         let mut reply_bunches =
             Vec::with_capacity(staged_reply_msgs.len() + staged_reply_actor_bunches.len());
         for reply_msg in staged_reply_msgs {
-            reply_bunches.push(Bunch::control(session.next_ctrl_seq(), reply_msg.encode()));
+            let (bytes, num_bits) = reply_msg.try_encode_bits()?;
+            reply_bunches.push(Bunch::control_with_bits(
+                session.next_ctrl_seq(),
+                num_bits,
+                bytes,
+            ));
         }
         reply_bunches.extend(staged_reply_actor_bunches);
 
@@ -807,7 +821,12 @@ impl GameServer {
                     }
                     let replies = session.handshake.handle_control_message(msg)?;
                     for reply in replies {
-                        out.push(Bunch::control(session.next_ctrl_seq(), reply.encode()));
+                        let (bytes, num_bits) = reply.try_encode_bits()?;
+                        out.push(Bunch::control_with_bits(
+                            session.next_ctrl_seq(),
+                            num_bits,
+                            bytes,
+                        ));
                     }
                 }
 

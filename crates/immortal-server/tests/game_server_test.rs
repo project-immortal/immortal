@@ -771,21 +771,36 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
 
     let mut actor_open_bunches = BTreeMap::new();
     let mut actor_followup_bunches = BTreeMap::new();
+    let mut saw_send_inventory = false;
     let mut last_server_pkt_id = s6.packet_id;
-    while actor_open_bunches.len() < 12 || actor_followup_bunches.len() < 4 {
+    while actor_open_bunches.len() < 23 || actor_followup_bunches.len() < 4 || !saw_send_inventory {
         let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
             .await
-            .expect("Timeout waiting for UActorChannel opens (ch=3, 4, 5, 45, 46, 47, 48, 57, 61, 70, 80, 81)")
+            .expect("Timeout waiting for UActorChannel opens (23 actor opens + 4 follow-ups + SEND_INVENTORY)")
             .unwrap();
         let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
         last_server_pkt_id = pkt.packet_id;
         for b in pkt.bunches {
-            assert_eq!(b.header.ch_type, Ue3ChannelType::Actor);
             assert!(b.header.flags.b_reliable);
-            if b.header.flags.b_open {
-                actor_open_bunches.insert(b.header.ch_index, b);
-            } else {
-                actor_followup_bunches.insert(b.header.ch_index, b);
+            match b.header.ch_type {
+                Ue3ChannelType::Control => {
+                    assert_eq!(b.num_bits, 3500);
+                    let msgs = ControlMessage::decode_all(&b.data, b.num_bits).unwrap();
+                    assert!(matches!(
+                        msgs.as_slice(),
+                        [ControlMessage::MarshalPackage { total_size: Some(433), chunk }]
+                            if chunk.len() == 433
+                    ));
+                    saw_send_inventory = true;
+                }
+                Ue3ChannelType::Actor => {
+                    if b.header.flags.b_open {
+                        actor_open_bunches.insert(b.header.ch_index, b);
+                    } else {
+                        actor_followup_bunches.insert(b.header.ch_index, b);
+                    }
+                }
+                other => panic!("unexpected channel type: {other:?}"),
             }
         }
     }
@@ -1148,7 +1163,7 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
     )));
     assert!(dev_decoded.items.iter().any(|it| matches!(
         it,
-        ReplicatedItem::Rpc { name, .. } if name == "ClientGivenTo"
+        ReplicatedItem::Rpc { name, .. } if name == "ClientInterrupt"
     )));
 
     let (enemy_tf_cache, enemy_tf_layout) = expected_schemas
@@ -1614,7 +1629,7 @@ async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchas
     let s5 = Ue3Packet::decode(&buf[..n]).unwrap();
     let s6 = ctrl_step!(ControlMessage::MapLoaded, false, Some(s5.packet_id));
 
-    // Join and drain initial 16 actor bunches
+    // Join and drain initial 28 bunches (23 actor opens + 4 follow-ups + 1 SEND_INVENTORY)
     let mut c_join = Ue3Packet::new(prefix, pkt_id);
     pkt_id += 1;
     c_join.acks.push(s6.packet_id);
@@ -1624,7 +1639,7 @@ async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchas
     client_socket.send(&c_join.encode().unwrap()).await.unwrap();
     let mut init_count = 0usize;
     let mut last_srv = s6.packet_id;
-    while init_count < 16 {
+    while init_count < 28 {
         let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
             .await
             .unwrap()
@@ -1740,7 +1755,8 @@ async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchas
     let mut saw_ch61_hp = false;
     let mut saw_ch48_ammo = false;
     let mut saw_ch5_ammo = false;
-    while !(saw_ch4_hp && saw_ch61_hp && saw_ch48_ammo && saw_ch5_ammo) {
+    let mut saw_combat_marshal = false;
+    while !(saw_ch4_hp && saw_ch61_hp && saw_ch48_ammo && saw_ch5_ammo && saw_combat_marshal) {
         let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
             .await
             .expect("Timeout waiting for Flame Lance damage + ammo updates")
@@ -1748,6 +1764,18 @@ async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchas
         let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
         last_srv = pkt.packet_id;
         for b in &pkt.bunches {
+            if b.header.ch_type == Ue3ChannelType::Control {
+                assert_eq!(b.num_bits, 508);
+                let msgs = ControlMessage::decode_all(&b.data, b.num_bits).unwrap();
+                if matches!(
+                    msgs.as_slice(),
+                    [ControlMessage::MarshalPackage { total_size: Some(59), chunk }]
+                        if chunk.len() == 59
+                ) {
+                    saw_combat_marshal = true;
+                }
+                continue;
+            }
             let (cache, _) = schemas.for_channel(b.header.ch_index).unwrap();
             let dec = ActorBunchCodec::decode_bunch(b, cache, None).unwrap();
             match b.header.ch_index {

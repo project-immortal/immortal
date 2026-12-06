@@ -20,6 +20,9 @@
 //!   explicitly documented as pending `CAP-04` / `UNK-PROP-001`. No speculative C->S RPC
 //!   bitstreams are synthesized (`PSL-INV-012`).
 
+use crate::combat::{
+    evaluate_fireball_sweep, CylinderHitbox, HeadHitbox, ShieldBarrier, TargetHitbox,
+};
 use crate::world::WorldCollisionScene;
 use anyhow::{anyhow, Context, Result};
 use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
@@ -31,11 +34,12 @@ use immortal_extract::netcache::{
 use immortal_extract::package::read_tables_from_bytes;
 use immortal_extract::{PackageSummary, UpkPackage};
 use immortal_net::{
-    ActorBunch, ActorBunchCodec, ActorOpenHeader, ActorSpawnLayout, BitReader, BitWriter, Bunch,
-    BunchFlags, BunchHeader, ClassNetCacheView, NetError, NetFieldKind, NetFieldSchema, NetName,
-    NetPropertyType, NetRpcParam, NetStructField, NetStructFieldValue, NetStructKind, NetValue,
-    ObjectRef, ReplicatedItem, RpcParamValue, Ue3ChannelType, ACTOR_CHANNEL_INDEX, MAX_CHSEQUENCE,
-    MAX_STRUCT_DEPTH,
+    encode_combat_message_marshal, encode_send_inventory_marshal, ActorBunch, ActorBunchCodec,
+    ActorOpenHeader, ActorSpawnLayout, BitReader, BitWriter, Bunch, BunchFlags, BunchHeader,
+    ClassNetCacheView, CombatMessagePayload, ControlMessage, NetError, NetFieldKind,
+    NetFieldSchema, NetName, NetPropertyType, NetRpcParam, NetStructField, NetStructFieldValue,
+    NetStructKind, NetValue, ObjectRef, ReplicatedItem, RpcParamValue, Ue3ChannelType,
+    ACTOR_CHANNEL_INDEX, MAX_CHSEQUENCE, MAX_STRUCT_DEPTH,
 };
 pub use immortal_net::{FBitReader, FBitWriter, FInBunch};
 use serde::{Deserialize, Serialize};
@@ -159,7 +163,217 @@ pub const FERNANDO_EQUIP_DEVICES: &[(u8, i32, i32)] = &[
     (17, 23535, 73),
     (23, 11512, 76),
     (24, 14319, 75),
+    (28, 29030, 77),
 ];
+
+/// Archetype selector for the 12 Fernando `TgDevice` channels (`Flight 039` / `CAP-05`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceArchetypeKind {
+    TgDevice,
+    FernandoInhand,
+    FernandoImmortal,
+    Fireball,
+    ChargeFernando,
+    Emote,
+    AutoHealing2,
+    ShieldFernando,
+    Spray,
+    Mount,
+}
+
+/// Static specification for one of Fernando's 12 replicated `TgDevice` channels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FernandoDeviceSpec {
+    pub ch_index: u32,
+    pub archetype: DeviceArchetypeKind,
+    pub device_id: i32,
+    pub device_instance_id: i32,
+    pub equipped_at: u32,
+    pub inventory_id: i32,
+    pub recoil_seed: i32,
+    pub equipped_slot_value_id: u16,
+    pub is_ability: bool,
+    pub is_flame_lance: bool,
+}
+
+/// All 12 `TgDevice` channels for playable Fernando (`CAP-05` / `Flight 039`).
+/// `FLAME_LANCE_CHANNEL_INDEX = 48` is preserved; the remaining 11 occupy `49..=56, 58..=60`
+/// (disjoint from `57, 61, 70, 80, 81`).
+pub const FERNANDO_DEVICE_SPECS: &[FernandoDeviceSpec; 12] = &[
+    FernandoDeviceSpec {
+        ch_index: FLAME_LANCE_CHANNEL_INDEX,
+        archetype: DeviceArchetypeKind::FernandoInhand,
+        device_id: 10774,
+        device_instance_id: 179,
+        equipped_at: 1,
+        inventory_id: -144,
+        recoil_seed: 255,
+        equipped_slot_value_id: 221,
+        is_ability: false,
+        is_flame_lance: true,
+    },
+    FernandoDeviceSpec {
+        ch_index: 49,
+        archetype: DeviceArchetypeKind::FernandoImmortal,
+        device_id: 13008,
+        device_instance_id: 175,
+        equipped_at: 2,
+        inventory_id: -140,
+        recoil_seed: 4815,
+        equipped_slot_value_id: 198,
+        is_ability: true,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 50,
+        archetype: DeviceArchetypeKind::Fireball,
+        device_id: 11481,
+        device_instance_id: 177,
+        equipped_at: 3,
+        inventory_id: -142,
+        recoil_seed: 15630,
+        equipped_slot_value_id: 200,
+        is_ability: true,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 51,
+        archetype: DeviceArchetypeKind::ChargeFernando,
+        device_id: 10289,
+        device_instance_id: 176,
+        equipped_at: 4,
+        inventory_id: -141,
+        recoil_seed: 3852,
+        equipped_slot_value_id: 199,
+        is_ability: true,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 52,
+        archetype: DeviceArchetypeKind::Emote,
+        device_id: 23516,
+        device_instance_id: 178,
+        equipped_at: 7,
+        inventory_id: -143,
+        recoil_seed: 11753,
+        equipped_slot_value_id: 203,
+        is_ability: false,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 53,
+        archetype: DeviceArchetypeKind::AutoHealing2,
+        device_id: 12433,
+        device_instance_id: 180,
+        equipped_at: 13,
+        inventory_id: -145,
+        recoil_seed: 5046,
+        equipped_slot_value_id: 501,
+        is_ability: false,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 54,
+        archetype: DeviceArchetypeKind::TgDevice,
+        device_id: 13029,
+        device_instance_id: 181,
+        equipped_at: 15,
+        inventory_id: -146,
+        recoil_seed: 447,
+        equipped_slot_value_id: 823,
+        is_ability: false,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 55,
+        archetype: DeviceArchetypeKind::ShieldFernando,
+        device_id: 11059,
+        device_instance_id: 182,
+        equipped_at: 16,
+        inventory_id: -147,
+        recoil_seed: 10046,
+        equipped_slot_value_id: 996,
+        is_ability: true,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 56,
+        archetype: DeviceArchetypeKind::Spray,
+        device_id: 23535,
+        device_instance_id: 183,
+        equipped_at: 17,
+        inventory_id: -148,
+        recoil_seed: 351,
+        equipped_slot_value_id: 997,
+        is_ability: false,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 58,
+        archetype: DeviceArchetypeKind::Mount,
+        device_id: 11512,
+        device_instance_id: 184,
+        equipped_at: 23,
+        inventory_id: -149,
+        recoil_seed: 1727,
+        equipped_slot_value_id: 1003,
+        is_ability: false,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 59,
+        archetype: DeviceArchetypeKind::TgDevice,
+        device_id: 14319,
+        device_instance_id: 185,
+        equipped_at: 24,
+        inventory_id: -150,
+        recoil_seed: 8301,
+        equipped_slot_value_id: 1004,
+        is_ability: true,
+        is_flame_lance: false,
+    },
+    FernandoDeviceSpec {
+        ch_index: 60,
+        archetype: DeviceArchetypeKind::TgDevice,
+        device_id: 29030,
+        device_instance_id: 186,
+        equipped_at: 28,
+        inventory_id: -151,
+        recoil_seed: 26374,
+        equipped_slot_value_id: 10924,
+        is_ability: true,
+        is_flame_lance: false,
+    },
+];
+
+/// Returns the `FernandoDeviceSpec` for `ch_index` if it is one of the 12 `TgDevice` channels.
+#[inline]
+pub fn fernando_device_spec_for_channel(ch_index: u32) -> Option<&'static FernandoDeviceSpec> {
+    FERNANDO_DEVICE_SPECS
+        .iter()
+        .find(|spec| spec.ch_index == ch_index)
+}
+
+/// Returns `true` if `ch_index` is one of the 12 Fernando `TgDevice` channels.
+#[inline]
+pub fn is_fernando_device_channel(ch_index: u32) -> bool {
+    fernando_device_spec_for_channel(ch_index).is_some()
+}
+
+/// Builds the 12 `InventoryMarshalRow` entries for `SEND_INVENTORY (0x94CA_C4E2)`, ordered by `device_instance_id` (`175..=186`).
+pub fn fernando_inventory_marshal_rows() -> Vec<immortal_net::InventoryMarshalRow> {
+    let mut specs: Vec<&FernandoDeviceSpec> = FERNANDO_DEVICE_SPECS.iter().collect();
+    specs.sort_by_key(|s| s.device_instance_id);
+    specs
+        .into_iter()
+        .map(|s| immortal_net::InventoryMarshalRow {
+            item_id: s.device_id as u16,
+            device_instance_id: s.device_instance_id as u8,
+            equipped_slot_value_id: s.equipped_slot_value_id,
+            inventory_id: i64::from(s.inventory_id),
+        })
+        .collect()
+}
 pub const DEFAULT_START_TIME: i32 = 96;
 pub const DEFAULT_PLAYER_VIEW_DISTANCE: f32 = 7200.0;
 pub const CLIENT_BANDWIDTH_CAP: i32 = 25_000;
@@ -201,7 +415,16 @@ const NET_INDEX_DEFAULT_TG_REP_INFO_GAME: i32 = 41_505;
 const NET_INDEX_DEFAULT_TG_REP_INFO_TASK_FORCE: i32 = 54_909;
 const NET_INDEX_DEFAULT_TG_EFFECT_MANAGER: i32 = 39_558;
 const NET_INDEX_DEFAULT_TG_INVENTORY_MANAGER_PLAYER: i32 = 46_006;
+const NET_INDEX_DEFAULT_TG_DEVICE: i32 = 10_820;
 const NET_INDEX_DEFAULT_TG_DEVICE_FERNANDO_INHAND: i32 = 26_696;
+const NET_INDEX_DEFAULT_TG_DEVICE_FERNANDO_IMMORTAL: i32 = 26_687;
+const NET_INDEX_DEFAULT_TG_DEVICE_FIREBALL: i32 = 26_698;
+const NET_INDEX_DEFAULT_TG_DEVICE_CHARGE_FERNANDO: i32 = 24_656;
+const NET_INDEX_DEFAULT_TG_DEVICE_EMOTE: i32 = 26_519;
+const NET_INDEX_DEFAULT_TG_DEVICE_AUTO_HEALING2: i32 = 23_153;
+const NET_INDEX_DEFAULT_TG_DEVICE_SHIELD_FERNANDO: i32 = 31_415;
+const NET_INDEX_DEFAULT_TG_DEVICE_SPRAY: i32 = 31_780;
+const NET_INDEX_DEFAULT_TG_DEVICE_MOUNT: i32 = 28_937;
 const NET_INDEX_CLASS_TG_HUD: i32 = 45_835;
 const NET_INDEX_CLASS_TG_GAME_PALADINS: i32 = 42_511;
 
@@ -215,9 +438,36 @@ pub struct ActorArchetypeRefs {
     pub tg_rep_info_task_force: u32,
     pub tg_effect_manager: u32,
     pub tg_inventory_manager_player: u32,
+    pub tg_device: u32,
     pub tg_device_fernando_inhand: u32,
+    pub tg_device_fernando_immortal: u32,
+    pub tg_device_fireball: u32,
+    pub tg_device_charge_fernando: u32,
+    pub tg_device_emote: u32,
+    pub tg_device_auto_healing2: u32,
+    pub tg_device_shield_fernando: u32,
+    pub tg_device_spray: u32,
+    pub tg_device_mount: u32,
     pub tg_hud: u32,
     pub tg_game_paladins: u32,
+}
+
+impl ActorArchetypeRefs {
+    /// Resolves the static archetype `ObjectRef` index for a `DeviceArchetypeKind`.
+    pub fn device_archetype(&self, kind: DeviceArchetypeKind) -> u32 {
+        match kind {
+            DeviceArchetypeKind::TgDevice => self.tg_device,
+            DeviceArchetypeKind::FernandoInhand => self.tg_device_fernando_inhand,
+            DeviceArchetypeKind::FernandoImmortal => self.tg_device_fernando_immortal,
+            DeviceArchetypeKind::Fireball => self.tg_device_fireball,
+            DeviceArchetypeKind::ChargeFernando => self.tg_device_charge_fernando,
+            DeviceArchetypeKind::Emote => self.tg_device_emote,
+            DeviceArchetypeKind::AutoHealing2 => self.tg_device_auto_healing2,
+            DeviceArchetypeKind::ShieldFernando => self.tg_device_shield_fernando,
+            DeviceArchetypeKind::Spray => self.tg_device_spray,
+            DeviceArchetypeKind::Mount => self.tg_device_mount,
+        }
+    }
 }
 
 /// Loaded `PackageMapManifest` and `ClassNetCacheView` schemas driving bit-exact
@@ -374,9 +624,36 @@ impl ActorReplicationSchemas {
             tg_inventory_manager_player: manifest
                 .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_INVENTORY_MANAGER_PLAYER)
                 .expect("TgGame Default__TgInventoryManager_Player index in range"),
+            tg_device: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE)
+                .expect("TgGame Default__TgDevice index in range"),
             tg_device_fernando_inhand: manifest
                 .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_FERNANDO_INHAND)
                 .expect("TgGame Default__TgDevice_FernandoInhand index in range"),
+            tg_device_fernando_immortal: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_FERNANDO_IMMORTAL)
+                .expect("TgGame Default__TgDevice_FernandoImmortal index in range"),
+            tg_device_fireball: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_FIREBALL)
+                .expect("TgGame Default__TgDevice_Fireball index in range"),
+            tg_device_charge_fernando: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_CHARGE_FERNANDO)
+                .expect("TgGame Default__TgDevice_ChargeFernando index in range"),
+            tg_device_emote: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_EMOTE)
+                .expect("TgGame Default__TgDevice_Emote index in range"),
+            tg_device_auto_healing2: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_AUTO_HEALING2)
+                .expect("TgGame Default__TgDevice_AutoHealing2 index in range"),
+            tg_device_shield_fernando: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_SHIELD_FERNANDO)
+                .expect("TgGame Default__TgDevice_ShieldFernando index in range"),
+            tg_device_spray: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_SPRAY)
+                .expect("TgGame Default__TgDevice_Spray index in range"),
+            tg_device_mount: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_MOUNT)
+                .expect("TgGame Default__TgDevice_Mount index in range"),
             tg_hud: manifest
                 .resolve_global_index("TgGame", NET_INDEX_CLASS_TG_HUD)
                 .expect("TgGame TgHUD class index in range"),
@@ -438,7 +715,9 @@ impl ActorReplicationSchemas {
                 Some((&self.effect_manager, non_pc_layout))
             }
             INVENTORY_MANAGER_CHANNEL_INDEX => Some((&self.inventory_manager, non_pc_layout)),
-            FLAME_LANCE_CHANNEL_INDEX => Some((&self.device_fernando_inhand, non_pc_layout)),
+            ch if is_fernando_device_channel(ch) => {
+                Some((&self.device_fernando_inhand, non_pc_layout))
+            }
             TASK_FORCE_CHANNEL_INDEX | ENEMY_TASK_FORCE_CHANNEL_INDEX => {
                 Some((&self.rep_info_task_force, non_pc_layout))
             }
@@ -469,7 +748,16 @@ fn resolve_tggame_archetypes(
         ("Default__TgRepInfo_TaskForce", None),
         ("Default__TgEffectManager", None),
         ("Default__TgInventoryManager_Player", None),
+        ("Default__TgDevice", None),
         ("Default__TgDevice_FernandoInhand", None),
+        ("Default__TgDevice_FernandoImmortal", None),
+        ("Default__TgDevice_Fireball", None),
+        ("Default__TgDevice_ChargeFernando", None),
+        ("Default__TgDevice_Emote", None),
+        ("Default__TgDevice_AutoHealing2", None),
+        ("Default__TgDevice_ShieldFernando", None),
+        ("Default__TgDevice_Spray", None),
+        ("Default__TgDevice_Mount", None),
     ]);
     let mut class_targets: BTreeMap<&str, Option<u32>> =
         BTreeMap::from([("TgHUD", None), ("TgGame_Paladins", None)]);
@@ -518,7 +806,16 @@ fn resolve_tggame_archetypes(
         tg_rep_info_task_force: get_default("Default__TgRepInfo_TaskForce")?,
         tg_effect_manager: get_default("Default__TgEffectManager")?,
         tg_inventory_manager_player: get_default("Default__TgInventoryManager_Player")?,
+        tg_device: get_default("Default__TgDevice")?,
         tg_device_fernando_inhand: get_default("Default__TgDevice_FernandoInhand")?,
+        tg_device_fernando_immortal: get_default("Default__TgDevice_FernandoImmortal")?,
+        tg_device_fireball: get_default("Default__TgDevice_Fireball")?,
+        tg_device_charge_fernando: get_default("Default__TgDevice_ChargeFernando")?,
+        tg_device_emote: get_default("Default__TgDevice_Emote")?,
+        tg_device_auto_healing2: get_default("Default__TgDevice_AutoHealing2")?,
+        tg_device_shield_fernando: get_default("Default__TgDevice_ShieldFernando")?,
+        tg_device_spray: get_default("Default__TgDevice_Spray")?,
+        tg_device_mount: get_default("Default__TgDevice_Mount")?,
         tg_hud: get_class("TgHUD")?,
         tg_game_paladins: get_class("TgGame_Paladins")?,
     })
@@ -921,6 +1218,12 @@ fn hermetic_player_controller_view() -> ClassNetCacheView {
                 ],
             ),
             hermetic_rpc(
+                78,
+                "PlayerController",
+                "ServerUpdatePing",
+                vec![hermetic_param("NewPing", NetPropertyType::Int, 1)],
+            ),
+            hermetic_rpc(
                 79,
                 "PlayerController",
                 "ServerUpdateCamera",
@@ -1038,10 +1341,28 @@ fn hermetic_player_controller_view() -> ClassNetCacheView {
                 ],
             ),
             hermetic_rpc(
+                199,
+                PLAYER_CONTROLLER_CLASS,
+                "ServerSetZoomFactor",
+                vec![hermetic_param("fZoom", NetPropertyType::Float, 1)],
+            ),
+            hermetic_rpc(
+                204,
+                PLAYER_CONTROLLER_CLASS,
+                "ServerToggleAFK",
+                vec![hermetic_param("bEnabled", NetPropertyType::Bool, 1)],
+            ),
+            hermetic_rpc(
                 207,
                 PLAYER_CONTROLLER_CLASS,
                 "ClientSetReadyState",
                 vec![hermetic_param("bReadyToPlay", NetPropertyType::Bool, 1)],
+            ),
+            hermetic_rpc(
+                243,
+                PLAYER_CONTROLLER_CLASS,
+                "ServerRequestEquipPassive",
+                vec![],
             ),
             hermetic_rpc(
                 244,
@@ -1784,7 +2105,72 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
                 ],
             ),
             hermetic_rpc(27, "Weapon", "ServerStopFire", vec![]),
+            hermetic_rpc(
+                33,
+                "TgDevice",
+                "ClientInterrupt",
+                vec![hermetic_param(
+                    "bServerFireFailed",
+                    NetPropertyType::Bool,
+                    1,
+                )],
+            ),
             hermetic_rpc(37, "TgDevice", "ClientSimulateStartFireFromServer", vec![]),
+            hermetic_rpc(
+                39,
+                "TgDevice",
+                "ServerAckProjectileSpawn",
+                vec![hermetic_param(
+                    "ClientFireRequestId",
+                    NetPropertyType::Int,
+                    1,
+                )],
+            ),
+            hermetic_rpc(
+                40,
+                "TgDevice",
+                "ServerRestartFireLoop",
+                vec![
+                    hermetic_param("MovementTimeStamp", NetPropertyType::Float, 1),
+                    hermetic_param(
+                        "MovementInAccel",
+                        NetPropertyType::Struct(NetStructKind::Vector),
+                        1,
+                    ),
+                    hermetic_param(
+                        "MovementClientLoc",
+                        NetPropertyType::Struct(NetStructKind::Vector),
+                        1,
+                    ),
+                    hermetic_param(
+                        "MovementNewFlags",
+                        NetPropertyType::Byte { enum_count: None },
+                        1,
+                    ),
+                    hermetic_param(
+                        "MovementClientRoll",
+                        NetPropertyType::Byte { enum_count: None },
+                        1,
+                    ),
+                    hermetic_param("MovementView", NetPropertyType::Int, 1),
+                    hermetic_param("ClientFireRequestId", NetPropertyType::Int, 1),
+                    hermetic_param(
+                        "ClientFireMode",
+                        NetPropertyType::Byte { enum_count: None },
+                        1,
+                    ),
+                    hermetic_param("HitActor", NetPropertyType::Object, 1),
+                    hermetic_param("StartTraceX", NetPropertyType::Float, 1),
+                    hermetic_param("StartTraceY", NetPropertyType::Float, 1),
+                    hermetic_param("StartTraceZ", NetPropertyType::Float, 1),
+                    hermetic_param("EndTraceX", NetPropertyType::Float, 1),
+                    hermetic_param("EndTraceY", NetPropertyType::Float, 1),
+                    hermetic_param("EndTraceZ", NetPropertyType::Float, 1),
+                    hermetic_param("nCompressedAimVector", NetPropertyType::Int, 1),
+                    hermetic_param("bFirstBurstShot", NetPropertyType::Bool, 1),
+                    hermetic_param("fAttackSpeedPercChange", NetPropertyType::Float, 1),
+                ],
+            ),
             hermetic_rpc(
                 41,
                 "TgDevice",
@@ -1957,7 +2343,20 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
                     hermetic_param("fCooldownTime", NetPropertyType::Float, 1),
                 ],
             ),
+            hermetic_rpc(
+                55,
+                "TgDevice",
+                "ServerValidateDelayedRegenAmmoTransaction",
+                vec![
+                    hermetic_param("nTransactionID", NetPropertyType::Int, 1),
+                    hermetic_param("nAmmoChanged", NetPropertyType::Int, 1),
+                    hermetic_param("bInitiateNewTransactionForRegen", NetPropertyType::Bool, 1),
+                ],
+            ),
             hermetic_rpc(59, "TgDevice", "ServerStartReload", vec![]),
+            hermetic_rpc(63, "TgDevice", "OnCanceled", vec![]),
+            hermetic_prop(66, "TgDevice", "r_nDeviceLevel", NetPropertyType::Int, 1),
+            hermetic_prop(69, "TgDevice", "r_nRecoilSeed", NetPropertyType::Int, 1),
             hermetic_prop(
                 74,
                 "TgDevice",
@@ -1966,6 +2365,14 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(75, "TgDevice", "r_nAmmoClipCount", NetPropertyType::Int, 1),
+            hermetic_prop(76, "TgDevice", "r_nInventoryId", NetPropertyType::Int, 1),
+            hermetic_prop(
+                82,
+                "TgDevice",
+                "r_nPointsAllocated",
+                NetPropertyType::Int,
+                1,
+            ),
             hermetic_prop(
                 83,
                 "TgDevice",
@@ -1978,7 +2385,7 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
                 "TgDevice",
                 "r_eEquippedAt",
                 NetPropertyType::Byte {
-                    enum_count: Some(50),
+                    enum_count: Some(64),
                 },
                 1,
             ),
@@ -2292,6 +2699,7 @@ pub struct ReplicationSession {
     pub playable_effect_manager_sequence: u32,
     pub inventory_manager_sequence: u32,
     pub flame_lance_sequence: u32,
+    pub device_sequences: BTreeMap<u32, u32>,
     pub task_force_sequence: u32,
     pub enemy_task_force_sequence: u32,
     pub bot_pri_sequence: u32,
@@ -2306,6 +2714,12 @@ pub struct ReplicationSession {
     pub flame_lance_shots_received: u64,
     pub archway_damage_dealt: f32,
     pub purchased_items: Vec<(i32, i32, i32)>,
+    pub shield_barrier: Option<ShieldBarrier>,
+    pub immortal_active: bool,
+    pub zoom_factor: f32,
+    pub afk_enabled: bool,
+    pub client_ping: i32,
+    pub pending_control_messages: Vec<ControlMessage>,
 }
 
 impl Default for ReplicationSession {
@@ -2359,6 +2773,7 @@ impl ReplicationSession {
             playable_effect_manager_sequence: 1,
             inventory_manager_sequence: 1,
             flame_lance_sequence: 1,
+            device_sequences: BTreeMap::new(),
             task_force_sequence: 1,
             enemy_task_force_sequence: 1,
             bot_pri_sequence: 1,
@@ -2373,6 +2788,29 @@ impl ReplicationSession {
             flame_lance_shots_received: 0,
             archway_damage_dealt: 0.0,
             purchased_items: Vec::new(),
+            shield_barrier: None,
+            immortal_active: false,
+            zoom_factor: 1.0,
+            afk_enabled: false,
+            client_ping: 0,
+            pending_control_messages: Vec::new(),
+        }
+    }
+
+    /// Drains any pending Channel 0 `ControlMessage`s (e.g. `NMT_MarshalPackage` `COMBAT_MESSAGE`)
+    /// queued while processing inbound actor RPCs.
+    pub fn take_pending_control_messages(&mut self) -> Vec<ControlMessage> {
+        std::mem::take(&mut self.pending_control_messages)
+    }
+
+    /// Builds the `NMT_MarshalPackage (0x27)` `SEND_INVENTORY (0x94CA_C4E2)` control message
+    /// for playable Fernando (`PAWN_ID = PLAYER_FERNANDO_PAWN_ID as u8 = 65`).
+    pub fn build_send_inventory_control_message(&self) -> ControlMessage {
+        let rows = fernando_inventory_marshal_rows();
+        let payload = encode_send_inventory_marshal(PLAYER_FERNANDO_PAWN_ID as u8, &rows);
+        ControlMessage::MarshalPackage {
+            total_size: Some(payload.len() as u32),
+            chunk: payload,
         }
     }
 
@@ -2444,6 +2882,17 @@ impl ReplicationSession {
     pub fn next_flame_lance_seq(&mut self) -> u32 {
         let seq = self.flame_lance_sequence;
         self.flame_lance_sequence = (self.flame_lance_sequence + 1) % MAX_CHSEQUENCE;
+        seq
+    }
+
+    /// Allocates the next 10-bit reliable `ChSequence` for any of the 12 Fernando `TgDevice` channels.
+    pub fn next_device_seq(&mut self, ch_index: u32) -> u32 {
+        if ch_index == FLAME_LANCE_CHANNEL_INDEX {
+            return self.next_flame_lance_seq();
+        }
+        let entry = self.device_sequences.entry(ch_index).or_insert(1);
+        let seq = *entry;
+        *entry = (*entry + 1) % MAX_CHSEQUENCE;
         seq
     }
 
@@ -2539,7 +2988,9 @@ impl ReplicationSession {
                 false,
             )?);
             bunches.push(self.encode_inventory_manager_open_bunch(schemas)?);
-            bunches.push(self.encode_flame_lance_open_bunch(schemas)?);
+            for spec in FERNANDO_DEVICE_SPECS {
+                bunches.push(self.encode_device_open_bunch(schemas, spec)?);
+            }
         }
         bunches.push(self.encode_local_pri_open_bunch(schemas)?);
         bunches.push(self.encode_gri_open_bunch(schemas)?);
@@ -2836,27 +3287,52 @@ impl ReplicationSession {
             )?);
         }
 
-        for &(slot_idx, dev_id, inst_id) in FERNANDO_EQUIP_DEVICES {
-            let equip_val = NetValue::Struct(vec![
-                NetStructFieldValue {
-                    name: "nDeviceId".to_string(),
-                    values: vec![NetValue::Int(dev_id)],
-                },
-                NetStructFieldValue {
-                    name: "nDeviceInstanceId".to_string(),
-                    values: vec![NetValue::Int(inst_id)],
-                },
-                NetStructFieldValue {
-                    name: "nMode".to_string(),
-                    values: vec![NetValue::Int(0)],
-                },
-            ]);
-            items.push(prop_item(
-                pawn_cache,
-                "r_EquipDeviceInfo",
-                slot_idx,
-                equip_val,
-            )?);
+        if pawn_id == PLAYER_FERNANDO_PAWN_ID {
+            for spec in FERNANDO_DEVICE_SPECS {
+                let equip_val = NetValue::Struct(vec![
+                    NetStructFieldValue {
+                        name: "nDeviceId".to_string(),
+                        values: vec![NetValue::Int(spec.device_id)],
+                    },
+                    NetStructFieldValue {
+                        name: "nDeviceInstanceId".to_string(),
+                        values: vec![NetValue::Int(spec.device_instance_id)],
+                    },
+                    NetStructFieldValue {
+                        name: "nMode".to_string(),
+                        values: vec![NetValue::Int(0)],
+                    },
+                ]);
+                items.push(prop_item(
+                    pawn_cache,
+                    "r_EquipDeviceInfo",
+                    spec.equipped_at as u8,
+                    equip_val,
+                )?);
+            }
+        } else {
+            for &(slot_idx, dev_id, inst_id) in FERNANDO_EQUIP_DEVICES {
+                let equip_val = NetValue::Struct(vec![
+                    NetStructFieldValue {
+                        name: "nDeviceId".to_string(),
+                        values: vec![NetValue::Int(dev_id)],
+                    },
+                    NetStructFieldValue {
+                        name: "nDeviceInstanceId".to_string(),
+                        values: vec![NetValue::Int(inst_id)],
+                    },
+                    NetStructFieldValue {
+                        name: "nMode".to_string(),
+                        values: vec![NetValue::Int(0)],
+                    },
+                ]);
+                items.push(prop_item(
+                    pawn_cache,
+                    "r_EquipDeviceInfo",
+                    slot_idx,
+                    equip_val,
+                )?);
+            }
         }
 
         items.push(prop_item(
@@ -3490,14 +3966,107 @@ impl ReplicationSession {
         .map_err(Into::into)
     }
 
-    fn encode_flame_lance_open_bunch(
+    fn encode_device_open_bunch(
         &mut self,
         schemas: &ActorReplicationSchemas,
+        spec: &FernandoDeviceSpec,
     ) -> Result<Bunch> {
         let dev_cache = &schemas.device_fernando_inhand;
+        let archetype_ref = schemas.archetypes.device_archetype(spec.archetype);
+        let mut items = vec![
+            prop_item(dev_cache, "bNetOwner", 0, NetValue::Bool(true))?,
+            prop_item(dev_cache, "bNetRelevant", 0, NetValue::Bool(true))?,
+            prop_item(dev_cache, "Role", 0, NetValue::Enum(ROLE_SIMULATED_PROXY))?,
+            prop_item(
+                dev_cache,
+                "Instigator",
+                0,
+                NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
+            )?,
+            prop_item(
+                dev_cache,
+                "Owner",
+                0,
+                NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
+            )?,
+            prop_item(
+                dev_cache,
+                "InvManager",
+                0,
+                NetValue::Object(ObjectRef::DynamicChannel(INVENTORY_MANAGER_CHANNEL_INDEX)),
+            )?,
+            prop_item(dev_cache, "r_nDeviceLevel", 0, NetValue::Int(0))?,
+            prop_item(
+                dev_cache,
+                "r_nRecoilSeed",
+                0,
+                NetValue::Int(spec.recoil_seed),
+            )?,
+        ];
+        if spec.is_flame_lance {
+            items.push(prop_item(
+                dev_cache,
+                "r_nMaxAmmoClipCount",
+                0,
+                NetValue::Int(FLAME_LANCE_MAX_AMMO),
+            )?);
+            items.push(prop_item(
+                dev_cache,
+                "r_nAmmoClipCount",
+                0,
+                NetValue::Int(self.flame_lance_ammo),
+            )?);
+        }
+        items.push(prop_item(
+            dev_cache,
+            "r_nInventoryId",
+            0,
+            NetValue::Int(spec.inventory_id),
+        )?);
+        if spec.is_ability {
+            items.push(prop_item(
+                dev_cache,
+                "r_nPointsAllocated",
+                0,
+                NetValue::Int(1),
+            )?);
+        }
+        items.push(prop_item(
+            dev_cache,
+            "r_eEquippedAt",
+            0,
+            NetValue::Enum(spec.equipped_at),
+        )?);
+        items.push(prop_item(
+            dev_cache,
+            "r_nInstanceCount",
+            0,
+            NetValue::Int(1),
+        )?);
+        items.push(prop_item(
+            dev_cache,
+            "r_nDeviceInstanceId",
+            0,
+            NetValue::Int(spec.device_instance_id),
+        )?);
+        items.push(prop_item(
+            dev_cache,
+            "r_nDeviceId",
+            0,
+            NetValue::Int(spec.device_id),
+        )?);
+        items.push(rpc_item(
+            dev_cache,
+            "ClientInterrupt",
+            vec![rpc_param(
+                "bServerFireFailed",
+                Some(vec![NetValue::Bool(false)]),
+            )],
+        )?);
+
         let bunch_data = ActorBunch {
             open_header: Some(ActorOpenHeader {
-                object_ref: ObjectRef::Static(schemas.archetypes.tg_device_fernando_inhand),
+                object_ref: ObjectRef::Static(archetype_ref),
                 location: Some([
                     self.pawn.location.x,
                     self.pawn.location.y,
@@ -3506,78 +4075,11 @@ impl ReplicationSession {
                 rotation: None,
                 net_player_index: None,
             }),
-            items: vec![
-                prop_item(dev_cache, "bNetOwner", 0, NetValue::Bool(true))?,
-                prop_item(dev_cache, "bNetRelevant", 0, NetValue::Bool(true))?,
-                prop_item(dev_cache, "Role", 0, NetValue::Enum(ROLE_SIMULATED_PROXY))?,
-                prop_item(
-                    dev_cache,
-                    "Instigator",
-                    0,
-                    NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
-                )?,
-                prop_item(
-                    dev_cache,
-                    "Owner",
-                    0,
-                    NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
-                )?,
-                prop_item(
-                    dev_cache,
-                    "InvManager",
-                    0,
-                    NetValue::Object(ObjectRef::DynamicChannel(INVENTORY_MANAGER_CHANNEL_INDEX)),
-                )?,
-                prop_item(
-                    dev_cache,
-                    "r_nMaxAmmoClipCount",
-                    0,
-                    NetValue::Int(FLAME_LANCE_MAX_AMMO),
-                )?,
-                prop_item(
-                    dev_cache,
-                    "r_nAmmoClipCount",
-                    0,
-                    NetValue::Int(self.flame_lance_ammo),
-                )?,
-                prop_item(dev_cache, "r_eEquippedAt", 0, NetValue::Enum(EQP_AUTO))?,
-                prop_item(dev_cache, "r_nInstanceCount", 0, NetValue::Int(1))?,
-                prop_item(
-                    dev_cache,
-                    "r_nDeviceInstanceId",
-                    0,
-                    NetValue::Int(ARCHWAY_FERNANDO_DEVICE_INSTANCE_ID),
-                )?,
-                prop_item(
-                    dev_cache,
-                    "r_nDeviceId",
-                    0,
-                    NetValue::Int(DEVICE_FERNANDO_FLAME_LANCE as i32),
-                )?,
-                rpc_item(
-                    dev_cache,
-                    "ClientGivenTo",
-                    vec![
-                        rpc_param(
-                            "NewOwner",
-                            Some(vec![NetValue::Object(ObjectRef::DynamicChannel(
-                                PLAYABLE_PAWN_CHANNEL_INDEX,
-                            ))]),
-                        ),
-                        rpc_param("bDoNotActivate", Some(vec![NetValue::Bool(false)])),
-                    ],
-                )?,
-            ],
+            items,
         };
-        let seq = self.next_flame_lance_seq();
-        ActorBunchCodec::encode_to_bunch(
-            FLAME_LANCE_CHANNEL_INDEX,
-            seq,
-            true,
-            dev_cache,
-            &bunch_data,
-        )
-        .map_err(Into::into)
+        let seq = self.next_device_seq(spec.ch_index);
+        ActorBunchCodec::encode_to_bunch(spec.ch_index, seq, true, dev_cache, &bunch_data)
+            .map_err(Into::into)
     }
 
     fn encode_pc_pri_and_timestamp_bunch(
@@ -3782,6 +4284,24 @@ impl ReplicationSession {
                     self.toggle_zoom = *b;
                 }
             }
+            (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerUpdatePing") => {
+                if let Some(NetValue::Int(ping)) = find_rpc_param(params, "NewPing") {
+                    self.client_ping = *ping;
+                }
+            }
+            (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerSetZoomFactor") => {
+                if let Some(NetValue::Float(zoom)) = find_rpc_param(params, "fZoom") {
+                    self.zoom_factor = *zoom;
+                }
+            }
+            (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerToggleAFK") => {
+                if let Some(NetValue::Bool(b)) = find_rpc_param(params, "bEnabled") {
+                    self.afk_enabled = *b;
+                }
+            }
+            (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerRequestEquipPassive") => {
+                tracing::debug!("C->S ch=3 ServerRequestEquipPassive");
+            }
             (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerSetAutoPurchase") => {
                 if let Some(NetValue::Bool(b)) = find_rpc_param(params, "bAutoPurchase") {
                     self.auto_purchase = *b;
@@ -3834,17 +4354,8 @@ impl ReplicationSession {
             (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerRequestPurchaseAllTempItems") => {
                 tracing::info!("🛒 C->S ch=3 ServerRequestPurchaseAllTempItems received");
             }
-            (
-                FLAME_LANCE_CHANNEL_INDEX,
-                "ServerStartFire" | "ServerInstantFire" | "ServerInstantFireSingleImpact",
-            ) => {
-                return self.handle_flame_lance_fire(name, params, schemas, world);
-            }
-            (FLAME_LANCE_CHANNEL_INDEX, "ServerStopFire" | "ServerForceStopFire") => {
-                return self.handle_flame_lance_stop_fire(schemas);
-            }
-            (FLAME_LANCE_CHANNEL_INDEX, "ServerStartReload") => {
-                return self.handle_flame_lance_reload(schemas);
+            (ch, rpc_name) if is_fernando_device_channel(ch) => {
+                return self.handle_device_rpc(ch, rpc_name, params, schemas, world);
             }
             (
                 INVENTORY_MANAGER_CHANNEL_INDEX,
@@ -4151,9 +4662,209 @@ impl ReplicationSession {
                     )?],
                 },
             )?);
+
+            let tick = (self.current_server_timestamp() * 1000.0) as u32;
+            let combat_bytes = encode_combat_message_marshal(&CombatMessagePayload::hit(
+                tick,
+                PLAYER_FERNANDO_PAWN_ID as u32,
+                ARCHWAY_FERNANDO_PAWN_ID as u32,
+                attack.damage.round() as i32,
+                DEVICE_FERNANDO_FLAME_LANCE,
+            ));
+            self.pending_control_messages
+                .push(ControlMessage::MarshalPackage {
+                    total_size: Some(combat_bytes.len() as u32),
+                    chunk: combat_bytes,
+                });
         }
 
         Ok(replies)
+    }
+
+    fn encode_client_start_cooldown(
+        &mut self,
+        ch_index: u32,
+        schemas: &ActorReplicationSchemas,
+        cooldown_secs: f32,
+    ) -> Result<Bunch> {
+        let dev_cache = &schemas.device_fernando_inhand;
+        let seq = self.next_device_seq(ch_index);
+        ActorBunchCodec::encode_to_bunch(
+            ch_index,
+            seq,
+            true,
+            dev_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![rpc_item(
+                    dev_cache,
+                    "ClientStartCooldown",
+                    vec![
+                        rpc_param("nMode", None),
+                        rpc_param("fCooldownTime", Some(vec![NetValue::Float(cooldown_secs)])),
+                    ],
+                )?],
+            },
+        )
+        .map_err(Into::into)
+    }
+
+    fn handle_device_rpc(
+        &mut self,
+        ch_index: u32,
+        rpc_name: &str,
+        params: &[RpcParamValue],
+        schemas: &ActorReplicationSchemas,
+        world: &WorldCollisionScene,
+    ) -> Result<Vec<Bunch>> {
+        let Some(spec) = fernando_device_spec_for_channel(ch_index) else {
+            return Ok(Vec::new());
+        };
+        match (spec.device_id, rpc_name) {
+            // Flame Lance (10774)
+            (
+                10774,
+                "ServerStartFire"
+                | "ServerRestartFireLoop"
+                | "ServerInstantFire"
+                | "ServerInstantFireSingleImpact",
+            ) => self.handle_flame_lance_fire(rpc_name, params, schemas, world),
+            (10774, "ServerStopFire" | "ServerForceStopFire") => {
+                self.handle_flame_lance_stop_fire(schemas)
+            }
+            (10774, "ServerStartReload") => self.handle_flame_lance_reload(schemas),
+            (10774, "ServerValidateDelayedRegenAmmoTransaction") => {
+                tracing::debug!(
+                    "C->S ch={} ServerValidateDelayedRegenAmmoTransaction",
+                    ch_index
+                );
+                Ok(Vec::new())
+            }
+            // Fireball (11481)
+            (11481, "ServerStartFire" | "ServerProjectileFire" | "ServerAckProjectileSpawn") => {
+                let mut replies = vec![self.encode_client_start_cooldown(ch_index, schemas, 7.0)?];
+                if rpc_name != "ServerAckProjectileSpawn" {
+                    let origin = [
+                        self.pawn.location.x,
+                        self.pawn.location.y,
+                        self.pawn.location.z,
+                    ];
+                    let yaw_rad =
+                        (self.pawn.rotation.yaw as f32) * (std::f32::consts::TAU / 65536.0);
+                    let dir = [yaw_rad.cos(), yaw_rad.sin(), 0.0];
+                    const PAWN_RADIUS_UU: f32 = 45.0;
+                    const PAWN_HEIGHT_UU: f32 = 180.0;
+                    let target_base = [
+                        self.archway_pawn.location.x,
+                        self.archway_pawn.location.y,
+                        self.archway_pawn.location.z - PAWN_HEIGHT_UU * 0.5,
+                    ];
+                    let target_hitbox = TargetHitbox::new_normalized(
+                        ChampionId::Fernando,
+                        CylinderHitbox::new(target_base, PAWN_RADIUS_UU, PAWN_HEIGHT_UU),
+                        HeadHitbox::new(
+                            [
+                                self.archway_pawn.location.x,
+                                self.archway_pawn.location.y,
+                                self.archway_pawn.location.z + PAWN_HEIGHT_UU * 0.35,
+                            ],
+                            22.0,
+                        ),
+                    );
+                    let hits =
+                        evaluate_fireball_sweep(origin, dir, 4000.0, &[target_hitbox], 450.0);
+                    if let Some((_idx, damage, _res)) = hits.first().copied() {
+                        self.archway_damage_dealt += damage;
+                        let raw_next = self.archway_pawn.health - damage;
+                        self.archway_pawn.health = if raw_next <= 0.0 {
+                            self.archway_pawn.max_health
+                        } else {
+                            raw_next
+                        };
+                        let new_hp = self.archway_pawn.health.round() as i32;
+                        let pawn_cache = &schemas.pawn_fernando;
+                        let ch4_seq = self.next_pawn_seq();
+                        replies.push(ActorBunchCodec::encode_to_bunch(
+                            PLAYER_PAWN_CHANNEL_INDEX,
+                            ch4_seq,
+                            true,
+                            pawn_cache,
+                            &ActorBunch {
+                                open_header: None,
+                                items: vec![prop_item(
+                                    pawn_cache,
+                                    "Health",
+                                    0,
+                                    NetValue::Int(new_hp),
+                                )?],
+                            },
+                        )?);
+                        let tick = (self.current_server_timestamp() * 1000.0) as u32;
+                        let combat_bytes =
+                            encode_combat_message_marshal(&CombatMessagePayload::hit(
+                                tick,
+                                PLAYER_FERNANDO_PAWN_ID as u32,
+                                ARCHWAY_FERNANDO_PAWN_ID as u32,
+                                damage.round() as i32,
+                                11481,
+                            ));
+                        self.pending_control_messages
+                            .push(ControlMessage::MarshalPackage {
+                                total_size: Some(combat_bytes.len() as u32),
+                                chunk: combat_bytes,
+                            });
+                    }
+                }
+                Ok(replies)
+            }
+            // Charge (10289)
+            (10289, "ServerStartFire") => Ok(vec![
+                self.encode_client_start_cooldown(ch_index, schemas, 10.0)?
+            ]),
+            // Shield (11059)
+            (11059, "ServerStartFire") => {
+                let yaw_rad = (self.pawn.rotation.yaw as f32) * (std::f32::consts::TAU / 65536.0);
+                let forward = [yaw_rad.cos(), yaw_rad.sin(), 0.0];
+                let center = [
+                    self.pawn.location.x + forward[0] * 120.0,
+                    self.pawn.location.y + forward[1] * 120.0,
+                    self.pawn.location.z,
+                ];
+                self.shield_barrier = ShieldBarrier::new_fernando(center, forward);
+                Ok(vec![
+                    self.encode_client_start_cooldown(ch_index, schemas, 0.5)?
+                ])
+            }
+            (11059, "OnCanceled") => {
+                self.shield_barrier = None;
+                Ok(vec![
+                    self.encode_client_start_cooldown(ch_index, schemas, 0.5)?
+                ])
+            }
+            // Immortal (13008)
+            (13008, "ServerStartFire") => {
+                self.immortal_active = true;
+                Ok(vec![
+                    self.encode_client_start_cooldown(ch_index, schemas, 0.5)?
+                ])
+            }
+            (13008, "OnCanceled") => {
+                self.immortal_active = false;
+                Ok(vec![
+                    self.encode_client_start_cooldown(ch_index, schemas, 0.5)?
+                ])
+            }
+            _ => {
+                tracing::debug!(
+                    "C->S ch={} (device {}) unhandled RPC {}: {:?}",
+                    ch_index,
+                    spec.device_id,
+                    rpc_name,
+                    params
+                );
+                Ok(Vec::new())
+            }
+        }
     }
 
     fn handle_flame_lance_stop_fire(
@@ -5507,5 +6218,140 @@ mod tests {
             it,
             ReplicatedItem::Property { name, value: NetValue::Int(1500), .. } if name == "Health"
         )));
+    }
+
+    #[test]
+    fn test_client_start_cooldown_encodes_exact_40_bits_cap05() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        let mut session = ReplicationSession::new();
+
+        let b7 = session
+            .encode_client_start_cooldown(50, &schemas, 7.0)
+            .expect("encode 7.0s cooldown");
+        assert_eq!(b7.num_bits, 40);
+        assert_eq!(b7.data, vec![0xb0, 0x00, 0x00, 0xe0, 0x40]);
+
+        let b10 = session
+            .encode_client_start_cooldown(51, &schemas, 10.0)
+            .expect("encode 10.0s cooldown");
+        assert_eq!(b10.num_bits, 40);
+        assert_eq!(b10.data, vec![0xb0, 0x00, 0x00, 0x20, 0x41]);
+    }
+
+    #[test]
+    fn test_flight039_opens_all_12_tgdevice_channels_and_routes_abilities() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        let bunches = session.open_real_actor_channels(&schemas).unwrap();
+
+        for spec in FERNANDO_DEVICE_SPECS {
+            let b = bunches
+                .iter()
+                .find(|b| b.header.ch_index == spec.ch_index)
+                .unwrap_or_else(|| panic!("missing open bunch for ch={}", spec.ch_index));
+            assert!(b.header.flags.b_open);
+            let decoded = ActorBunchCodec::decode_bunch(
+                b,
+                &schemas.device_fernando_inhand,
+                Some(ActorSpawnLayout {
+                    has_location: true,
+                    has_rotation: false,
+                    is_player_controller: false,
+                }),
+            )
+            .unwrap_or_else(|e| panic!("decode failed on ch={}: {}", spec.ch_index, e));
+
+            assert!(decoded.items.iter().any(|it| matches!(
+                it,
+                ReplicatedItem::Property { name, value: NetValue::Enum(v), .. }
+                    if name == "r_eEquippedAt" && *v == spec.equipped_at
+            )));
+            assert!(decoded.items.iter().any(|it| matches!(
+                it,
+                ReplicatedItem::Property { name, value: NetValue::Int(v), .. }
+                    if name == "r_nDeviceInstanceId" && *v == spec.device_instance_id
+            )));
+            assert!(decoded.items.iter().any(|it| matches!(
+                it,
+                ReplicatedItem::Rpc { name, .. } if name == "ClientInterrupt"
+            )));
+        }
+
+        // Test Fireball (ch=50), Charge (ch=51), Shield (ch=55), Immortal (ch=49)
+        let fb_replies = session
+            .process_inbound_actor_bunch(
+                50,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(fb_replies[0].num_bits, 40);
+        assert_eq!(fb_replies[0].data, vec![0xb0, 0x00, 0x00, 0xe0, 0x40]);
+
+        let chg_replies = session
+            .process_inbound_actor_bunch(
+                51,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(chg_replies[0].num_bits, 40);
+        assert_eq!(chg_replies[0].data, vec![0xb0, 0x00, 0x00, 0x20, 0x41]);
+
+        let sh_replies = session
+            .process_inbound_actor_bunch(
+                55,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.shield_barrier.is_some());
+        assert_eq!(sh_replies[0].num_bits, 40);
+
+        let _ = session
+            .process_inbound_actor_bunch(
+                49,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.immortal_active);
     }
 }
