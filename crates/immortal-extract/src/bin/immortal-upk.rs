@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use immortal_extract::{
-    read_object_properties, read_object_properties_with_flags, ClassNetCache, FPropertyTag,
-    FieldNetCacheEntry, GenerationInfo, ImportTable, NameTable, NetCacheRegistry, NetFieldKind,
-    PackageIndex, PackageParseStats, PackageSummary, PropertyValue, StructValue, UpkPackage,
-    COMPRESS_LZMA, COMPRESS_LZO, COMPRESS_XOR_MASK, COMPRESS_ZLIB, CPF_REP_NOTIFY, FUNC_NET_CLIENT,
+    read_object_properties, read_object_properties_with_flags, FPropertyTag, FieldNetCacheEntry,
+    GenerationInfo, ImportTable, NameTable, NetCacheRegistry, NetFieldKind, PackageIndex,
+    PackageParseStats, PackageSummary, PropertyValue, StructValue, UpkPackage, COMPRESS_LZMA,
+    COMPRESS_LZO, COMPRESS_XOR_MASK, COMPRESS_ZLIB, CPF_REP_NOTIFY, FUNC_NET_CLIENT,
     FUNC_NET_SERVER, RF_HAS_STACK,
 };
 use serde::Serialize;
@@ -1097,7 +1097,13 @@ fn run_netcache(
         .map(String::from)
         .collect();
 
-    let mut matched_caches: Vec<ClassNetCache> = Vec::new();
+    let mut matched_classes = 0usize;
+    let mut total_replicated_fields = 0usize;
+    let mut remaining_budget = limit;
+    let mut returned_fields = 0usize;
+    let mut class_rows = Vec::new();
+    let mut truncated = false;
+
     for class_name in candidate_names {
         let cache = registry
             .build_class_net_cache(&class_name)
@@ -1105,21 +1111,14 @@ fn run_netcache(
         if class_needle.is_none() && cache.own_fields.is_empty() {
             continue;
         }
-        matched_caches.push(cache);
-    }
 
-    let matched_classes = matched_caches.len();
-    let total_replicated_fields: usize = matched_caches.iter().map(|c| c.own_fields.len()).sum();
+        matched_classes += 1;
+        let total_own = cache.own_fields.len();
+        total_replicated_fields += total_own;
 
-    let mut remaining_budget = limit;
-    let mut returned_fields = 0usize;
-    let mut class_rows = Vec::new();
-    let mut truncated = false;
-
-    for cache in matched_caches {
         if remaining_budget == 0 {
             truncated = true;
-            break;
+            continue;
         }
 
         if cache.own_fields.is_empty() {
@@ -1140,7 +1139,6 @@ fn run_netcache(
             continue;
         }
 
-        let total_own = cache.own_fields.len();
         let take = total_own.min(remaining_budget);
         if take < total_own {
             truncated = true;

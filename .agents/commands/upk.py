@@ -23,7 +23,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 # Support direct execution
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -195,7 +195,9 @@ def _build_utf16le_regex(query: str) -> bytes:
     return b"".join(parts)
 
 
-def _extract_utf16le_context(buf: bytes, start: int, end: int, radius: int = 40) -> str:
+def _extract_utf16le_context(
+    buf: Union[bytes, bytearray], start: int, end: int, radius: int = 40
+) -> str:
     """Extracts surrounding printable UTF-16LE text around [start, end)."""
     lo = start
     steps = 0
@@ -220,7 +222,9 @@ def _extract_utf16le_context(buf: bytes, start: int, end: int, radius: int = 40)
     return buf[lo:hi].decode("utf-16-le", errors="replace")
 
 
-def _extract_ascii_context(buf: bytes, start: int, end: int, radius: int = 48) -> str:
+def _extract_ascii_context(
+    buf: Union[bytes, bytearray], start: int, end: int, radius: int = 48
+) -> str:
     """Extracts surrounding printable ASCII text around [start, end)."""
     lo = start
     steps = 0
@@ -249,8 +253,25 @@ def search_assembly_file(
     if limit <= 0:
         raise ValueError(f"--limit must be >= 1, got {limit}")
 
-    raw = file_path.read_bytes()
-    decoded = xor_decode_bytes(raw)
+    file_size = file_path.stat().st_size
+    decoded = bytearray(file_size)
+    with open(file_path, "rb") as handle:
+        view = memoryview(decoded)
+        read_offset = 0
+        while read_offset < file_size:
+            n = handle.readinto(view[read_offset:])
+            if not n:
+                del view
+                del decoded[read_offset:]
+                break
+            read_offset += n
+        else:
+            del view
+
+    chunk_size = 1024 * 1024
+    for pos in range(0, len(decoded), chunk_size):
+        end_pos = min(pos + chunk_size, len(decoded))
+        decoded[pos:end_pos] = decoded[pos:end_pos].translate(XOR_0X2A_TABLE)
 
     utf16_pattern = re.compile(_build_utf16le_regex(query))
     ascii_pattern = re.compile(re.escape(query.encode("utf-8")), re.IGNORECASE)
