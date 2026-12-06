@@ -875,6 +875,13 @@ impl NetCacheRegistry {
         &self.stats
     }
 
+    /// Returns all loaded class names in deterministic sorted order.
+    pub fn class_names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = self.classes.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        names
+    }
+
     /// Looks up a parsed `UEnumExport` by name.
     pub fn get_enum(&self, enum_name: &str) -> Option<&UEnumExport> {
         self.enums.get(enum_name)

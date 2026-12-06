@@ -58,8 +58,9 @@ pub use netcache::{
 };
 pub use package::UpkPackage;
 pub use property::{
-    find_property, parse_tagged_array_elements, read_object_properties, read_property_chain,
-    FPropertyTag, ObjectPropertyHeader, PropertyValue, StructValue,
+    find_property, parse_tagged_array_elements, read_object_properties,
+    read_object_properties_with_flags, read_property_chain, FPropertyTag, ObjectPropertyHeader,
+    PropertyValue, StructValue, RF_HAS_STACK,
 };
 pub use summary::{GenerationInfo, PackageSummary, PKG_COMPRESSED, PKG_COOKED};
 pub use tfc::{

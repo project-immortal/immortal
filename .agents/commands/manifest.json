@@ -43,5 +43,10 @@
     "entrypoint": ".agents/commands/oracle.py",
     "description": "Headless Wine retail dedicated server oracle control and live verification",
     "type": "python"
+  },
+  "upk": {
+    "entrypoint": ".agents/commands/upk.py",
+    "description": "Inspect cooked UE3 .upk packages and XOR-0x2A assembly.dat",
+    "type": "python"
   }
 }
