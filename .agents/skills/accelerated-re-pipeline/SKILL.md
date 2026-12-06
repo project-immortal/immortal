@@ -9,7 +9,7 @@ description: >-
 
 # Project Immortal: Accelerated RE & Flight Pipeline (Layer 3)
 
-> **Layer 1 Delegation**: This Layer 3 project skill extends **Layer 1 `re-ops`** (and upstream `reverse-engineer-anything`). Delegate all generic dirty-room preparation (`agyis re init`, `patch-rea`, `pre-analyze`, `seed`, `daemon`, `prime`, `find`, `decompile`, `disasm`, `xrefs`, `pcap`, `cache`, `clean`), cleanroom quarantine (`PSL-INV-007`), pre-analyzed Ghidra direct-mount caching (`PSL-INV-009`), and the generic 5-step REA surgical escalation ladder to `re-ops`.
+> **Layer 1 Delegation**: This Layer 3 project skill extends **Layer 1 `re-ops`** (and upstream `reverse-engineer-anything`). Delegate all generic dirty-room preparation (`agyis re init`, `patch-rea`, `pre-analyze`, `seed`, `daemon`, `prime`, `find`, `decompile`, `disasm`, `xrefs`, `pcap`, `cache`, `clean`), cleanroom quarantine and pre-analyzed Ghidra direct-mount caching (`PSL-RE-001`), and the generic 5-step REA surgical escalation ladder to `re-ops`.
 
 This runbook captures **Paladins UE3 64-bit / MCTS** operational specifics only: schemas, golden captures, milestones, branch-gate offsets, flight automation, wire traps, and workspace `agyis ext` binary drop-ins.
 
@@ -82,6 +82,12 @@ This runbook captures **Paladins UE3 64-bit / MCTS** operational specifics only:
 - **Encrypted Ciphertext Replay**: Replaying raw hex bytes from an encrypted pcap into an unencrypted MCTS/RPC session injects invalid function IDs and triggers immediate socket disconnect (`VoiceChat: Player Logoff so disconnecting`).
 - **Blocking Serial Socket Reads**: Sleeping on a single TCP loop during HUD settle delays leaves incoming client frames (vendor, inventory, profile queries) unread and starves buffers; decouple read/write loops via `tokio::io::split`.
 
+### Dual-Binary Oracle vs. Clean Retail Workflow
+
+- **Clean Retail Static Analysis (`ShippingPC-ChaosGame.exe`)**: Query the pre-analyzed clean binary index in `<5ms` via `agyis re find`, `agyis re addr`, `agyis re xrefs`, and `agyis re scan`; escalate to warm `agyis re decompile` or the REA MCP (`procedure_pseudo_code`, `procedure_assembly`) for full control-flow verification.
+- **Patched Dedicated-Server Oracle Hooks (`ShippingPC-ChaosGame-Server.exe`)**: Inspect runtime code caves, trampolines, and server-only patches directly via `agyis re disasm --binary <server_exe>` without polluting the clean retail Ghidra cache.
+- **Cooked `.upk` Packages & `assembly.dat` Data Tables**: Inspect package summaries, export tables, tagged `FPropertyTag` defaults, `NetCacheRegistry` replication tables, and XOR-`0x2A` `assembly.dat` strings/slices via `agyis upk` (`summary`, `exports`, `props`, `netcache`, `assembly`) instead of writing ad-hoc scratch decoder scripts.
+
 ---
 
 ## 3. Workspace `agyis ext` Binary Drop-Ins (`.agents/commands/manifest.json`)
@@ -90,22 +96,30 @@ List all discovered workspace extensions with `agyis ext list`:
 
 | Command | Purpose |
 | :--- | :--- |
+| `agyis capture` | Process-isolated retail network capture and preservation workflow |
 | `agyis flight` | Vector 4 automated flight test runner and `Launch.log` watchdog |
 | `agyis game` | Control and inspect Paladins client and `immortal-server` processes (`status`, `start`, `logs`, `kill`) |
-| `agyis mcts` | Look up or calculate MCTS marshal tokens and scalar group headers |
-| `agyis record` | Hardware-accelerated screen recording and clipping via `gpu-screen-recorder` |
 | `agyis input` | Game window & uinput automation via `ydotoold` + `xdotool` (`window`, `click`, `key`, `type`, `console`) |
+| `agyis mcts` | Look up or calculate MCTS marshal tokens and scalar group headers |
+| `agyis oracle` | Headless Wine retail dedicated server oracle control and live verification |
+| `agyis pcap` | Inspect and decode PCAP/PCAPNG network captures and UE3 datagrams |
+| `agyis record` | Hardware-accelerated screen recording and clipping via `gpu-screen-recorder` |
 | `agyis screenshot` | Capture game window or desktop screenshot (`--window`, `--output`) |
+| `agyis upk` | Inspect cooked UE3 `.upk` packages (`summary`, `exports`, `props`, `netcache`) and XOR-`0x2A` `assembly.dat` (`assembly`) |
 
 ### Quick Invocation Cheatsheet
 ```bash
-# Automated flight tests & Paladins process control
+# Automated flight tests, oracle verification & Paladins process control
 agyis flight --target map --timeout 110        # Or ./agyis flight --target menu --timeout 50
 agyis game status && agyis game logs client
+agyis oracle status && agyis pcap status
 
-# MCTS token lookup & Paladins symbol query (see Layer 1 re-ops for full agyis re lifecycle)
+# MCTS token lookup, dual-binary symbol query & UPK/assembly.dat inspection
 agyis mcts 0x847de68b
 agyis re find "ChaosGame" --limit 5
+agyis upk summary TgGame.upk
+agyis upk props TgGame.upk Default__TgDevice_FernandoInhand --limit 20
+agyis upk assembly --search Fernando --limit 5
 
 # Agentic screen capture & input automation
 agyis record clip --duration 10 --agent
