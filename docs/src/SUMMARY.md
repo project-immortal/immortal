@@ -23,6 +23,7 @@
 
 # Forensic & Architectural Reports
 - [CAP-03 Framing Investigation Report](reports/CAP03_FRAMING_INVESTIGATION_REPORT.md)
+- [CAP-05 Interactive Oracle & Combat Protocol Report](reports/CAP05_INTERACTIVE_ORACLE_REPORT.md)
 - [Flight 036 Static REA Reconnaissance Report](reports/FLIGHT036_STATIC_RECONNAISSANCE_REPORT.md)
 - [Tempest Comparative Architectural Report](reports/TEMPEST_COMPARATIVE_ARCHITECTURAL_REPORT.md)
 

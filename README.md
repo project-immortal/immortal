@@ -6,6 +6,7 @@
 > *"I will not die, not yet, amigo!"* — Fernando, *Paladins: Champions of the Realm*
 
 [![CI Verification](https://github.com/project-immortal/immortal/actions/workflows/ci.yml/badge.svg)](https://github.com/project-immortal/immortal/actions/workflows/ci.yml)
+[![Live Documentation (mdBook)](https://img.shields.io/badge/Docs-mdBook-blue.svg)](https://project-immortal.github.io/immortal/)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL_3.0-blue.svg)](LICENSE-AGPL)
 [![License: Apache-2.0 / MIT](https://img.shields.io/badge/License-Apache_2.0_|_MIT-green.svg)](LICENSE-APACHE)
 [![Rust: 1.80+](https://img.shields.io/badge/Rust-1.80+-orange.svg)](https://www.rust-lang.org)
@@ -64,12 +65,15 @@ To foster widespread archival tool adoption while preventing proprietary rogue s
 
 - **[G1] Complete Asset Preservation Automation**:
   - Cleanroom extractor (`crates/immortal-extract`) for CookedPCConsole Unreal Packages (`.upk`, UE3 `v893`), Texture File Caches (`.tfc`), and Audiokinetic Wwise containers (`.pck` / `.bnk` / `.wem`).
-  - Converts cooked structures and geometry to open standards (`.gltf`, `.dds`, `.wav`). *(UPK `FPropertyTag` / `USkeletalMesh` / `UTexture2D` / `UBrushComponent` parsers are actively being expanded; see [`docs/specs/ROADMAP.md`](docs/specs/ROADMAP.md)).*
+  - Converts cooked structures and geometry to open standards (`.gltf`, `.dds`, `.wav`), including `FPropertyTag` / `RF_HAS_STACK`, `UBrushComponent` / `URB_BodySetup` SAT world collision (`413` convex hulls across 6 real UPKs), and `FClassNetCache` `NetIndex` extraction (`0` `UnknownExport_` across core UPKs). *(Full `USkeletalMesh` / `UTexture2D` UPK payload parsers are actively being expanded; see [`docs/specs/ROADMAP.md`](docs/specs/ROADMAP.md)).*
 - **[G2] MVP Server Protocol & Offline Range (M0–M5 Complete)**:
   - MCTS TCP 9000 auth gateway and UE3 UDP 7777 handshake (`NMT_Hello` -> `NMT_Welcome` -> `LoadMap` -> `NMT_UsesOpt`/`NMT_Have`/`0x2A`/`NMT_Join`) are verified live on `Shootingrange_P`.
   - `?exudp=2` cipher (`UNK-CRYPTO-001`) is **Mathematically Bounded / Archived** (RFC 5114 2048-bit ephemeral DH + Salsa20/AES-MAC; superseded by plaintext `?exudp=0` + `ADOPT-09` local Retail Oracle). `OBL-UDP-003` & `OBL-UDP-004` (`UActorChannel`) are **Verified Live in Flight 037 (`32de2e0`)** ([`docs/specs/UACTOR_CHANNEL_WIRE_SPEC.md`](docs/specs/UACTOR_CHANNEL_WIRE_SPEC.md)): `9` `UActorChannel`s open with `0` errors, archway Fernando renders, and playable `PlayerWalking` Fernando streams `465` live `ServerMove`s grounded at `(-224.0, 0.0, 195.0)` against world-space SAT collision.
-- **[G3] Baseline E2E Multiplayer Game (M6 Active)**:
-  - Headless Wine retail server oracle (`ADOPT-09`), pure-Rust world-space SAT level collision (`ADOPT-01` + `WorldCollisionScene`), dual-stage hitboxes (`ADOPT-02`), rooftop/heavy-wall physics (`ADOPT-03`), with Flight 038 (1st-person `TgDevice` weapon, live firing/combat RPCs, and `OBL-PROP-001` `ServerPurchaseItem`/`m_CardDeck`) and `ADOPT-04` Havok NavMesh next.
+- **[G3] Baseline E2E Multiplayer Game (M6 Active — Flight 038 & `CAP-05` Live Oracle)**:
+  - Headless Wine retail server oracle (`ADOPT-09`), pure-Rust world-space SAT level collision (`ADOPT-01` + `WorldCollisionScene`), dual-stage hitboxes (`ADOPT-02`), and rooftop/heavy-wall physics (`ADOPT-03`).
+  - **Flight 038 (`5dbe054`)**: Implemented 1st-person Flame Lance (`TgDevice` `10774`) weapon replication, live combat RPCs (`ServerStartFire` / `ServerStopFire`), and item shop wiring (`ServerPurchaseItem`).
+  - **`CAP-05` Live Playable Retail Oracle ([`docs/reports/CAP05_INTERACTIVE_ORACLE_REPORT.md`](docs/reports/CAP05_INTERACTIVE_ORACLE_REPORT.md))**: Captured live playable Fernando with 1st-person Flame Lance & all 5 base abilities (`LMB` `10774`, `RMB` `13008`, `Q` `11481`, `F` `10289`, `E` `11059`), decoding `14,122 / 14,131` plaintext packets, `114` `NMT_MarshalPackage (0x27)` messages (`SEND_INVENTORY`, `COMBAT_MESSAGE`), and `106` `UActorChannel`s (`Ch 3..108`) with `0` leftover bytes.
+  - **Next**: Flight 039 (`OBL-PROP-001` full 5-ability parity, `0x27` `SEND_INVENTORY` + `COMBAT_MESSAGE` emission, and `ClientStartCooldown` alignment) followed by `ADOPT-04` Havok NavMesh.
 - **[G4] Community Store & Ecosystem Runtime**:
   - Decentralized local/community inventory server replacing proprietary microtransactions with unlocked champions, cosmetics, and card loadouts.
 - **[G5] Modern Client Enhancements**:

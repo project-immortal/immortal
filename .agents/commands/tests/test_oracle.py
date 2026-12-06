@@ -37,11 +37,38 @@ def _build_synthetic_pe(
     dll_chars: int = 0x8160,
     hook_bytes: bytes = patcher.HOOK_ORIGINAL_BYTES,
     seekfree_bytes: bytes = patcher.SEEKFREE_ORIGINAL_BYTES,
+    bw_throttle_bytes: bytes = patcher.BW_THROTTLE_ORIGINAL_BYTES,
+    bw_log_bytes: bytes = patcher.BW_LOG_ORIGINAL_BYTES,
+    login_row_bytes: bytes = patcher.LOGIN_ROW_HOOK_ORIGINAL_BYTES,
+    player_id_bytes: bytes = patcher.PLAYER_ID_HOOK_ORIGINAL_BYTES,
+    fallback_profile_bytes: bytes = patcher.FALLBACK_PROFILE_ORIGINAL_BYTES,
+    conn_player_id_bytes: bytes = patcher.CONN_PLAYER_ID_ORIGINAL_BYTES,
+    udp_marshal_gate_bytes: bytes = patcher.UDP_MARSHAL_GATE_ORIGINAL_BYTES,
+    pri_uid_bytes: bytes = patcher.PRI_UID_HOOK_ORIGINAL_BYTES,
+    sendmarshal_mcts_bytes: bytes = patcher.SENDMARSHAL_MCTS_ORIGINAL_BYTES,
+    spawn_device_bytes: bytes = patcher.SPAWN_DEVICE_HOOK_ORIGINAL_BYTES,
+    spawn_device_replicate_instigator_bytes: bytes = patcher.SPAWN_DEVICE_REPLICATE_INSTIGATOR_ORIGINAL_BYTES,
 ) -> None:
-    """Writes a minimal valid PE64 sparse file with hook site, seekfree guard, and zeroed cave padding."""
-    total_size = patcher.CAVE_OFFSET + len(patcher.CAVE_PAYLOAD) + 64
+    """Writes a minimal valid PE64 sparse file with all hook sites and zeroed code caves."""
+    total_size = patcher.MIN_BINARY_SIZE + 64
     pe_offset = 0x80
     dll_chars_offset = pe_offset + 24 + 70
+    site_writes = (
+        (0x854D82, b"\x48\x8b\x44\x24\x58"),  # Dead vanilla NMT_Login switch branch (must stay clean)
+        (patcher.HOOK_OFFSET, hook_bytes),
+        (patcher.SEEKFREE_OFFSET, seekfree_bytes),
+        (patcher.BW_THROTTLE_OFFSET, bw_throttle_bytes),
+        (patcher.BW_LOG_OFFSET, bw_log_bytes),
+        (patcher.LOGIN_ROW_HOOK_OFFSET, login_row_bytes),
+        (patcher.PLAYER_ID_HOOK_OFFSET, player_id_bytes),
+        (patcher.FALLBACK_PROFILE_OFFSET, fallback_profile_bytes),
+        (patcher.CONN_PLAYER_ID_OFFSET, conn_player_id_bytes),
+        (patcher.UDP_MARSHAL_GATE_OFFSET, udp_marshal_gate_bytes),
+        (patcher.PRI_UID_HOOK_OFFSET, pri_uid_bytes),
+        (patcher.SENDMARSHAL_MCTS_OFFSET, sendmarshal_mcts_bytes),
+        (patcher.SPAWN_DEVICE_HOOK_OFFSET, spawn_device_bytes),
+        (patcher.SPAWN_DEVICE_REPLICATE_INSTIGATOR_OFFSET, spawn_device_replicate_instigator_bytes),
+    )
     with open(path, "wb") as f:
         f.truncate(total_size)
         f.seek(0)
@@ -52,10 +79,9 @@ def _build_synthetic_pe(
         f.write(b"PE\x00\x00")
         f.seek(dll_chars_offset)
         f.write(struct.pack("<H", dll_chars))
-        f.seek(patcher.HOOK_OFFSET)
-        f.write(hook_bytes)
-        f.seek(patcher.SEEKFREE_OFFSET)
-        f.write(seekfree_bytes)
+        for off, data in site_writes:
+            f.seek(off)
+            f.write(data)
 
 
 class TestOracleConfiguration(unittest.TestCase):
@@ -404,7 +430,37 @@ class TestPatchServerBinary(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(patcher.verify_patch(dst))
         self.assertEqual(patcher.get_dll_characteristics(dst) & patcher.DYNAMIC_BASE_FLAG, 0)
+        self.assertEqual(patcher.CONN_PLAYER_ID_OFFSET, 0xDAA83A)
+        self.assertEqual(patcher.CONN_PLAYER_ID_CAVE_OFFSET, 0x2462980)
+        self.assertEqual(patcher.PRI_UID_HOOK_OFFSET, 0x10C8B48)
+        self.assertEqual(patcher.PRI_UID_CAVE_OFFSET, 0x2462990)
+        self.assertEqual(patcher.SPAWN_DEVICE_REPLICATE_INSTIGATOR_OFFSET, 0xEA987F)
+        self.assertTrue(all(site.offset != 0x854D82 for site in patcher.PATCH_SITES))
         self.assertEqual(len(patcher.CAVE_PAYLOAD), 37)
+        self.assertEqual(len(patcher.OFFLINE_ROW_CAVE_PAYLOAD), 107)
+        self.assertEqual(len(patcher.SPAWN_DEVICE_CAVE_PAYLOAD), 27)
+        self.assertEqual(len(patcher.CONN_PLAYER_ID_CAVE_PAYLOAD), 12)
+        self.assertEqual(len(patcher.PRI_UID_CAVE_PAYLOAD), 32)
+        sites = sorted(patcher.PATCH_SITES, key=lambda s: s.offset)
+        for idx in range(len(sites) - 1):
+            self.assertLessEqual(sites[idx].offset + len(sites[idx].patched), sites[idx + 1].offset)
+        caves = sorted(patcher.CODE_CAVES, key=lambda c: c.offset)
+        for idx in range(len(caves) - 1):
+            self.assertLessEqual(caves[idx].offset + len(caves[idx].payload), caves[idx + 1].offset)
+        self.assertLessEqual(caves[-1].offset + len(caves[-1].payload), 0x2463000)
+
+        with open(dst, "rb") as f:
+            for site in patcher.PATCH_SITES:
+                f.seek(site.offset)
+                self.assertEqual(f.read(len(site.patched)), site.patched, site.label)
+            for cave in patcher.CODE_CAVES:
+                f.seek(cave.offset)
+                self.assertEqual(f.read(len(cave.payload)), cave.payload, cave.label)
+            # Dead switch branch 0x854D82 and retired cave 0x2462940 must remain clean
+            f.seek(0x854D82)
+            self.assertEqual(f.read(5), b"\x48\x8b\x44\x24\x58")
+            f.seek(0x2462940)
+            self.assertEqual(f.read(21), b"\x00" * 21)
 
         # Verify source was never modified
         self.assertEqual(patcher.get_dll_characteristics(src) & patcher.DYNAMIC_BASE_FLAG, patcher.DYNAMIC_BASE_FLAG)
@@ -417,11 +473,25 @@ class TestPatchServerBinary(unittest.TestCase):
             dll_chars=0x8160,
             hook_bytes=patcher.HOOK_PATCHED_BYTES,
             seekfree_bytes=patcher.SEEKFREE_PATCHED_BYTES,
+            bw_throttle_bytes=patcher.BW_THROTTLE_PATCHED_BYTES,
+            bw_log_bytes=patcher.BW_LOG_PATCHED_BYTES,
+            login_row_bytes=patcher.LOGIN_ROW_HOOK_PATCHED_BYTES,
+            player_id_bytes=patcher.PLAYER_ID_HOOK_PATCHED_BYTES,
+            fallback_profile_bytes=patcher.FALLBACK_PROFILE_PATCHED_BYTES,
+            conn_player_id_bytes=patcher.CONN_PLAYER_ID_PATCHED_BYTES,
+            udp_marshal_gate_bytes=patcher.UDP_MARSHAL_GATE_PATCHED_BYTES,
+            pri_uid_bytes=patcher.PRI_UID_HOOK_PATCHED_BYTES,
+            sendmarshal_mcts_bytes=patcher.SENDMARSHAL_MCTS_PATCHED_BYTES,
+            spawn_device_bytes=patcher.SPAWN_DEVICE_HOOK_PATCHED_BYTES,
+            spawn_device_replicate_instigator_bytes=patcher.SPAWN_DEVICE_REPLICATE_INSTIGATOR_PATCHED_BYTES,
         )
         with open(dst, "r+b") as f:
-            f.seek(patcher.CAVE_OFFSET)
-            f.write(patcher.CAVE_PAYLOAD)
+            for cave in patcher.CODE_CAVES:
+                f.seek(cave.offset)
+                f.write(cave.payload)
         self.assertFalse(patcher.verify_patch(dst))
+        self.assertTrue(patcher.clear_aslr_flag(dst))
+        self.assertTrue(patcher.verify_patch(dst))
 
     def test_patch_fails_if_source_already_patched(self):
         src = self.base / "already_patched.exe"
@@ -440,6 +510,38 @@ class TestPatchServerBinary(unittest.TestCase):
             f.write(b"\x90" * 4)
         rc = patcher.patch_binary(src, dst, force=True)
         self.assertEqual(rc, 1)
+
+    def test_patch_fails_if_offline_cave_not_null_padding_or_login_hook_mismatch(self):
+        src = self.base / "dirty_offline_cave.exe"
+        dst = self.base / "out.exe"
+        _build_synthetic_pe(src, dll_chars=0x8160)
+        with open(src, "r+b") as f:
+            f.seek(patcher.PRI_UID_CAVE_OFFSET)
+            f.write(b"\x90" * 4)
+        self.assertEqual(patcher.patch_binary(src, dst, force=True), 1)
+        self.assertFalse(dst.exists())
+
+        src_conn_cave = self.base / "dirty_conn_cave.exe"
+        _build_synthetic_pe(src_conn_cave, dll_chars=0x8160)
+        with open(src_conn_cave, "r+b") as f:
+            f.seek(patcher.CONN_PLAYER_ID_CAVE_OFFSET)
+            f.write(b"\x90" * 4)
+        self.assertEqual(patcher.patch_binary(src_conn_cave, dst, force=True), 1)
+        self.assertFalse(dst.exists())
+
+        src2 = self.base / "bad_login_hook.exe"
+        _build_synthetic_pe(src2, dll_chars=0x8160, sendmarshal_mcts_bytes=b"\x00" * len(patcher.SENDMARSHAL_MCTS_ORIGINAL_BYTES))
+        self.assertEqual(patcher.patch_binary(src2, dst, force=True), 1)
+        self.assertFalse(dst.exists())
+
+        src3 = self.base / "bad_rep_instigator.exe"
+        _build_synthetic_pe(
+            src3,
+            dll_chars=0x8160,
+            spawn_device_replicate_instigator_bytes=b"\x00" * len(patcher.SPAWN_DEVICE_REPLICATE_INSTIGATOR_ORIGINAL_BYTES),
+        )
+        self.assertEqual(patcher.patch_binary(src3, dst, force=True), 1)
+        self.assertFalse(dst.exists())
 
     def test_prepare_isolated_runtime_symlinks_without_copying_client(self):
         steam_root = self.base / "Steam" / "Paladins"
@@ -503,6 +605,150 @@ class TestCommonProcessFilteringAndInput(unittest.TestCase):
              patch("input.send_key", return_value=fail_res):
             args = argparse.Namespace(command="stat fps", window_name="Paladins")
             self.assertEqual(agyis_input.cmd_console(args), 1)
+
+    def test_cmd_start_and_client_custom_game_mode(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            bin_dir = base / "Binaries" / "Win64"
+            bin_dir.mkdir(parents=True)
+            server_exe = bin_dir / "ShippingPC-ChaosGame-Server.exe"
+            server_exe.write_text("MZ")
+            oracle_dir = base / "oracle"
+            wine_prefix = oracle_dir / "prefix"
+            pid_file = oracle_dir / "retail_server.pid"
+            log_file = oracle_dir / "retail_server.log"
+
+            mock_proc = MagicMock(pid=6161)
+            with patch.object(oracle, "ORACLE_DIR", oracle_dir), \
+                 patch.object(oracle, "WINE_PREFIX", wine_prefix), \
+                 patch.object(oracle, "PID_FILE", pid_file), \
+                 patch.object(oracle, "LOG_FILE", log_file), \
+                 patch.object(oracle, "STARTUP_WAIT_SECONDS", 0.5), \
+                 patch("oracle.resolve_binary_and_dir", return_value=(server_exe, bin_dir)), \
+                 patch("oracle.resolve_server_runner", return_value=("/usr/bin/wine", [], {})), \
+                 patch("oracle.pid_is_running", return_value=True), \
+                 patch("oracle.time.sleep"), \
+                 patch("oracle.subprocess.Popen", return_value=mock_proc) as mock_popen:
+                args = argparse.Namespace(
+                    map="Shootingrange_P",
+                    game="TgGame.TgGame_Paladins_ShootingRange",
+                    port=7000,
+                    multihome="127.0.0.1",
+                    daemon=True,
+                )
+                rc = oracle.cmd_start(args)
+                self.assertEqual(rc, 0)
+                cmd_sent = mock_popen.call_args[0][0]
+                self.assertEqual(
+                    cmd_sent[3],
+                    "Shootingrange_P?game=TgGame.TgGame_Paladins_ShootingRange?maxplayers=2",
+                )
+
+            with patch.object(oracle, "DIRTYROOM_ROOT", base), \
+                 patch("oracle.os.path.isfile", return_value=True), \
+                 patch("oracle.subprocess.Popen", return_value=mock_proc) as mock_client_popen:
+                client_args = argparse.Namespace(
+                    host="127.0.0.1",
+                    port=7000,
+                    game="TgGame.TgGame_Paladins_ShootingRange",
+                    map="",
+                )
+                rc = oracle.cmd_client(client_args)
+                self.assertEqual(rc, 0)
+                client_cmd = mock_client_popen.call_args[0][0]
+                self.assertIn(
+                    "127.0.0.1:7000?game=TgGame.TgGame_Paladins_ShootingRange?name=Player",
+                    client_cmd,
+                )
+                self.assertNotIn("-log", client_cmd)
+                self.assertIn("-dumpallmar", client_cmd)
+
+    def test_preset_shootingrange_and_wait_and_capture_lifecycle(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            bin_dir = base / "Binaries" / "Win64"
+            bin_dir.mkdir(parents=True)
+            server_exe = bin_dir / "ShippingPC-ChaosGame-Server.exe"
+            server_exe.write_text("MZ")
+            oracle_dir = base / "oracle"
+            wine_prefix = oracle_dir / "prefix"
+            pid_file = oracle_dir / "retail_server.pid"
+            log_file = oracle_dir / "retail_server.log"
+            cap_state = oracle_dir / "capture_state.json"
+            pcaps_dir = base / "pcaps"
+            cap_log = base / "logs" / "oracle_dumpcap.log"
+            client_log = base / "ClientLaunch.log"
+            server_log = base / "ServerLaunch.log"
+            client_log.write_text("client launch log")
+            server_log.write_text("server launch log")
+
+            mock_proc = MagicMock(pid=7171)
+            with patch.object(oracle, "ORACLE_DIR", oracle_dir), \
+                 patch.object(oracle, "WINE_PREFIX", wine_prefix), \
+                 patch.object(oracle, "PID_FILE", pid_file), \
+                 patch.object(oracle, "LOG_FILE", log_file), \
+                 patch.object(oracle, "STARTUP_WAIT_SECONDS", 0.5), \
+                 patch("oracle.resolve_binary_and_dir", return_value=(server_exe, bin_dir)), \
+                 patch("oracle.resolve_server_runner", return_value=("/usr/bin/wine", [], {})), \
+                 patch("oracle.pid_is_running", return_value=True), \
+                 patch("oracle.is_udp_port_bound", side_effect=[False, True]), \
+                 patch("oracle.time.sleep"), \
+                 patch("oracle.subprocess.Popen", return_value=mock_proc) as mock_popen:
+                args = argparse.Namespace(preset="shootingrange", port=7000, multihome="127.0.0.1", daemon=True, wait=5)
+                rc = oracle.cmd_start(args)
+                self.assertEqual(rc, 0)
+                cmd_sent = mock_popen.call_args[0][0]
+                self.assertEqual(
+                    cmd_sent[3],
+                    "Shootingrange_P?game=TgGame.TgGame_Paladins_ShootingRange?maxplayers=2?Team=1?quickstart=1?numplay=1",
+                )
+
+            with patch.object(oracle, "DIRTYROOM_ROOT", base), \
+                 patch("oracle.os.path.isfile", return_value=True), \
+                 patch("oracle.subprocess.Popen", return_value=mock_proc) as mock_client_popen:
+                client_args = argparse.Namespace(preset="shootingrange", host="127.0.0.1", port=7000, map="")
+                rc = oracle.cmd_client(client_args)
+                self.assertEqual(rc, 0)
+                client_cmd = mock_client_popen.call_args[0][0]
+                self.assertIn(
+                    "127.0.0.1:7000?game=TgGame.TgGame_Paladins_ShootingRange?name=Player?Team=1?quickstart=1?numplay=1",
+                    client_cmd,
+                )
+
+            cap_proc = MagicMock(pid=8282)
+            with patch.object(oracle, "ORACLE_DIR", oracle_dir), \
+                 patch.object(oracle, "PCAPS_DIR", pcaps_dir), \
+                 patch.object(oracle, "CAPTURE_STATE_FILE", cap_state), \
+                 patch.object(oracle, "CAPTURE_LOG_FILE", cap_log), \
+                 patch.object(oracle, "UE3_LAUNCH_LOG", server_log), \
+                 patch("oracle.shutil.which", side_effect=lambda b: "/usr/bin/dumpcap" if b == "dumpcap" else None), \
+                 patch("oracle.get_launch_log_path", return_value=client_log), \
+                 patch("oracle.pid_is_running", return_value=True), \
+                 patch("oracle.time.sleep"), \
+                 patch("oracle.subprocess.Popen", return_value=cap_proc):
+                rc = oracle.cmd_capture_start(argparse.Namespace(run_id="CAP-05_test", port=7000))
+                self.assertEqual(rc, 0)
+                self.assertTrue(cap_state.is_file())
+                rc_status = oracle.cmd_capture_status(argparse.Namespace())
+                self.assertEqual(rc_status, 0)
+
+            pcap_file = pcaps_dir / "CAP-05_test.pcapng"
+            pcap_file.write_bytes(b"\x00" * 512)
+            with patch.object(oracle, "PCAPS_DIR", pcaps_dir), \
+                 patch.object(oracle, "CAPTURE_STATE_FILE", cap_state), \
+                 patch.object(oracle, "UE3_LAUNCH_LOG", server_log), \
+                 patch("oracle.shutil.which", return_value=None), \
+                 patch("oracle.get_launch_log_path", return_value=str(client_log)), \
+                 patch("oracle.pid_is_running", side_effect=[True, False, False]), \
+                 patch("oracle.os.kill") as mock_kill, \
+                 patch("oracle.time.sleep"):
+                rc_stop = oracle.cmd_capture_stop(argparse.Namespace())
+                self.assertEqual(rc_stop, 0)
+                mock_kill.assert_called_once()
+                self.assertFalse(cap_state.exists())
+                self.assertTrue((pcaps_dir / "CAP-05_test_Launch.log").is_file())
+                self.assertTrue((pcaps_dir / "CAP-05_test_Server_Launch.log").is_file())
+                self.assertTrue((pcaps_dir / "SHA256SUMS.txt").is_file())
 
 
 if __name__ == "__main__":

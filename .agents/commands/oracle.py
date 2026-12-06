@@ -11,6 +11,9 @@ for the authentic Paladins UE3 dedicated server running under Wine.
 """
 
 import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -24,6 +27,7 @@ from typing import List, Optional, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib.common import (
     DIRTYROOM_ROOT,
+    get_launch_log_path,
     pid_is_running,
 )
 
@@ -33,12 +37,25 @@ ORACLE_RUNTIME_BIN = ORACLE_DIR / "runtime" / "Binaries" / "Win64" / "ShippingPC
 WINE_PREFIX = ORACLE_DIR / "prefix"
 PID_FILE = ORACLE_DIR / "retail_server.pid"
 LOG_FILE = ORACLE_DIR / "retail_server.log"
+CAPTURE_STATE_FILE = ORACLE_DIR / "capture_state.json"
+PCAPS_DIR = DIRTYROOM_ROOT / "pcaps"
+CAPTURE_LOG_FILE = DIRTYROOM_ROOT / "logs" / "oracle_dumpcap.log"
 UE3_LAUNCH_LOG = Path(os.path.expanduser("~/Documents/My Games/Tempest/ChaosGame/Logs/Launch.log"))
 
 DEFAULT_MAP = "SG_JaguarFalls_Rework_P"
+DEFAULT_GAME = "TgGame.TgGame_Paladins"
 DEFAULT_PORT = 7000
 DEFAULT_MULTIHOME = "127.0.0.1"
 STARTUP_WAIT_SECONDS = 5.0
+
+PRESETS = {
+    "shootingrange": {
+        "map": "Shootingrange_P",
+        "game": "TgGame.TgGame_Paladins_ShootingRange",
+        "team": "1",
+        "extra_query": "?quickstart=1?numplay=1",
+    }
+}
 
 CANDIDATE_BINS = [
     ORACLE_RUNTIME_BIN,
@@ -233,8 +250,35 @@ def resolve_server_runner() -> Tuple[str, List[str], dict]:
     return "", [], {}
 
 
+def _apply_preset(args: argparse.Namespace, apply_map: bool = True) -> None:
+    """Applies named preset defaults without overriding explicitly supplied custom flags."""
+    preset_name = getattr(args, "preset", None)
+    if not preset_name or preset_name not in PRESETS:
+        return
+    preset = PRESETS[preset_name]
+    if apply_map and getattr(args, "map", None) in (None, "", DEFAULT_MAP):
+        args.map = preset["map"]
+    if getattr(args, "game", None) in (None, "", DEFAULT_GAME):
+        args.game = preset["game"]
+    if not getattr(args, "team", None):
+        args.team = preset["team"]
+    if not getattr(args, "extra_query", None):
+        args.extra_query = preset["extra_query"]
+
+
+def _format_extra_query(team: str = "", extra_query: str = "") -> str:
+    """Builds normalized UE3 URL query suffixes for Team and extra options."""
+    suffix = ""
+    if team:
+        suffix += f"?Team={team}"
+    if extra_query:
+        suffix += extra_query if extra_query.startswith("?") else f"?{extra_query}"
+    return suffix
+
+
 def cmd_start(args: argparse.Namespace) -> int:
     """Launches the server headlessly under Wine."""
+    _apply_preset(args)
     ORACLE_DIR.mkdir(parents=True, exist_ok=True)
     WINE_PREFIX.mkdir(parents=True, exist_ok=True)
 
@@ -286,9 +330,13 @@ def cmd_start(args: argparse.Namespace) -> int:
                 env["DISPLAY"] = ":1"
 
     map_name = getattr(args, "map", None) or DEFAULT_MAP
+    game_mode = getattr(args, "game", None) or DEFAULT_GAME
+    team = str(getattr(args, "team", "") or "")
+    extra_query = str(getattr(args, "extra_query", "") or "")
     port = getattr(args, "port", None) or DEFAULT_PORT
     multihome = getattr(args, "multihome", None) or DEFAULT_MULTIHOME
     is_daemon = getattr(args, "daemon", True)
+    wait_seconds = int(getattr(args, "wait", 0) or 0)
 
     common_flags = [
         f"-port={port}",
@@ -299,11 +347,12 @@ def cmd_start(args: argparse.Namespace) -> int:
         "-homedir=Tempest",
         "-log",
     ]
+    url_suffix = _format_extra_query(team=team, extra_query=extra_query)
     if is_server_bin:
-        map_query = f"{map_name}?game=TgGame.TgGame_Paladins?maxplayers=2"
+        map_query = f"{map_name}?game={game_mode}?maxplayers=2{url_suffix}"
         launch_tail = [str(target_bin), "server", map_query] + common_flags
     else:
-        map_query = f"{map_name}?listen?game=TgGame.TgGame_Paladins?maxplayers=2"
+        map_query = f"{map_name}?listen?game={game_mode}?maxplayers=2{url_suffix}"
         launch_tail = [str(target_bin), map_query] + common_flags
 
     server_args = [runner_bin] + runner_prefix_args + launch_tail
@@ -316,6 +365,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     print(f"Port:          {port}")
     print(f"Multihome:     {multihome}")
     print(f"Map:           {map_name}")
+    print(f"Game Mode:     {game_mode}")
     print(f"Command:       {' '.join(server_args)}")
     print(f"Log:           {LOG_FILE}")
 
@@ -346,6 +396,25 @@ def cmd_start(args: argparse.Namespace) -> int:
                 return 1
 
         print(f"Process {proc.pid} confirmed active after {STARTUP_WAIT_SECONDS:.1f}s.")
+        if wait_seconds > 0:
+            print(f"[*] Waiting up to {wait_seconds}s for UDP port {port} to bind...")
+            for elapsed in range(1, wait_seconds + 1):
+                if not pid_is_running(proc.pid):
+                    PID_FILE.unlink(missing_ok=True)
+                    print(
+                        f"[!] Error: Process {proc.pid} exited while waiting for port {port}. Check {LOG_FILE}.",
+                        file=sys.stderr,
+                    )
+                    return 1
+                if is_udp_port_bound(port):
+                    print(f"[✓] UDP port {port} bound and listening after {elapsed}s.")
+                    return 0
+                time.sleep(1.0)
+            print(
+                f"[!] Error: UDP port {port} did not bind within {wait_seconds}s. Check {LOG_FILE}.",
+                file=sys.stderr,
+            )
+            return 1
         return 0
 
     try:
@@ -439,7 +508,8 @@ def cmd_test(args: argparse.Namespace) -> int:
     is_server_bin = bool(target_bin and "Server" in target_bin.name)
     candidate_ports = [port] if (is_server_bin or port == 7777) else [port, 7777]
 
-    start_args = argparse.Namespace(map=map_name, port=port, multihome=multihome, daemon=True)
+    game_mode = getattr(args, "game", DEFAULT_GAME)
+    start_args = argparse.Namespace(map=map_name, game=game_mode, port=port, multihome=multihome, daemon=True)
     if cmd_start(start_args) != 0:
         print("[!] Test failed: Server process failed to stay active during startup.", file=sys.stderr)
         return 1
@@ -508,9 +578,14 @@ def cmd_test(args: argparse.Namespace) -> int:
 
 def cmd_client(args: argparse.Namespace) -> int:
     """Launches the retail Paladins game client connected to the oracle server."""
+    _apply_preset(args, apply_map=False)
     host = getattr(args, "host", "127.0.0.1")
     port = getattr(args, "port", DEFAULT_PORT)
-    map_query = getattr(args, "map", "") or "?game=TgGame.TgGame_Paladins?name=Player"
+    game_mode = getattr(args, "game", None) or DEFAULT_GAME
+    team = str(getattr(args, "team", "") or "")
+    extra_query = str(getattr(args, "extra_query", "") or "")
+    url_suffix = _format_extra_query(team=team, extra_query=extra_query)
+    map_query = getattr(args, "map", "") or f"?game={game_mode}?name=Player{url_suffix}"
 
     connect_url = f"{host}:{port}{map_query}"
     print(f"[*] Launching Paladins client connected to Oracle ({connect_url})...")
@@ -541,7 +616,10 @@ def cmd_client(args: argparse.Namespace) -> int:
         "-NoEAC",
         "-nomovie",
         "-seekfreeloadingPCConsole",
+        "-dumpallmar",
     ]
+    if getattr(args, "console_log", False):
+        cmd_args.append("-log")
 
     client_log = DIRTYROOM_ROOT / "logs" / "oracle_client.log"
     client_log.parent.mkdir(parents=True, exist_ok=True)
@@ -549,6 +627,172 @@ def cmd_client(args: argparse.Namespace) -> int:
         proc = subprocess.Popen(cmd_args, env=env, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True)
         print(f"[*] Paladins client process dispatched (PID: {proc.pid}, logging to {client_log}).")
     return 0
+
+
+def _compute_sha256(path: Path) -> str:
+    """Returns SHA-256 hex digest of a file."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(65536):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def cmd_capture_start(args: argparse.Namespace) -> int:
+    """Starts detached loopback dumpcap capture for unencrypted Oracle traffic."""
+    dumpcap_bin = shutil.which("dumpcap")
+    if not dumpcap_bin:
+        print("[!] Error: 'dumpcap' binary not found on PATH.", file=sys.stderr)
+        return 1
+
+    if CAPTURE_STATE_FILE.is_file():
+        try:
+            state = json.loads(CAPTURE_STATE_FILE.read_text())
+            active_pid = int(state.get("pid", 0))
+            if active_pid > 0 and pid_is_running(active_pid):
+                print(
+                    f"[!] Error: Oracle capture already running (PID {active_pid}, run_id={state.get('run_id')}).",
+                    file=sys.stderr,
+                )
+                return 1
+        except (ValueError, OSError, json.JSONDecodeError):
+            pass
+        CAPTURE_STATE_FILE.unlink(missing_ok=True)
+
+    run_id = getattr(args, "run_id", None) or "CAP-05_oracle_shootingrange"
+    port = int(getattr(args, "port", DEFAULT_PORT) or DEFAULT_PORT)
+
+    ORACLE_DIR.mkdir(parents=True, exist_ok=True)
+    PCAPS_DIR.mkdir(parents=True, exist_ok=True)
+    CAPTURE_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+    pcap_path = PCAPS_DIR / f"{run_id}.pcapng"
+    pcap_path.unlink(missing_ok=True)
+
+    cmd = [dumpcap_bin, "-i", "lo", "-f", f"udp port {port}", "-w", str(pcap_path)]
+    with open(CAPTURE_LOG_FILE, "w") as cap_log:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=cap_log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+    time.sleep(0.5)
+    if not pid_is_running(proc.pid):
+        print(f"[!] Error: dumpcap exited immediately. Check {CAPTURE_LOG_FILE}.", file=sys.stderr)
+        return 1
+
+    state = {
+        "pid": proc.pid,
+        "run_id": run_id,
+        "port": port,
+        "pcap_path": str(pcap_path),
+        "started_at": datetime.now(timezone.utc).isoformat(),
+    }
+    CAPTURE_STATE_FILE.write_text(json.dumps(state, indent=2))
+    print(f"[*] Oracle loopback capture started (PID: {proc.pid}, port: {port}) -> {pcap_path}")
+    return 0
+
+
+def cmd_capture_stop(args: argparse.Namespace) -> int:
+    """Stops active loopback dumpcap capture, archives Launch.log + SHA-256, and verifies packet capture."""
+    if not CAPTURE_STATE_FILE.is_file():
+        print("[!] Error: No active Oracle capture state found.", file=sys.stderr)
+        return 1
+
+    try:
+        state = json.loads(CAPTURE_STATE_FILE.read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        CAPTURE_STATE_FILE.unlink(missing_ok=True)
+        print(f"[!] Error: Failed to read capture state: {e}", file=sys.stderr)
+        return 1
+
+    pid = int(state.get("pid", 0))
+    run_id = str(state.get("run_id", "CAP-05_oracle"))
+    pcap_path = Path(str(state.get("pcap_path", "")))
+
+    if pid > 0 and pid_is_running(pid):
+        try:
+            os.kill(pid, signal.SIGINT)
+        except OSError:
+            pass
+        waited = 0.0
+        while pid_is_running(pid) and waited < 5.0:
+            time.sleep(0.25)
+            waited += 0.25
+        if pid_is_running(pid):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+            time.sleep(0.5)
+
+    CAPTURE_STATE_FILE.unlink(missing_ok=True)
+
+    if not pcap_path.is_file():
+        print(f"[!] Error: Capture file missing: {pcap_path}", file=sys.stderr)
+        return 1
+
+    pcap_size = pcap_path.stat().st_size
+    if pcap_size <= 248:
+        print(
+            f"[!] Error: Capture file {pcap_path} contains no captured packets ({pcap_size} bytes).",
+            file=sys.stderr,
+        )
+        return 1
+
+    archived: List[Path] = [pcap_path]
+    raw_client_log = get_launch_log_path()
+    client_log = Path(raw_client_log) if raw_client_log else None
+    if client_log and client_log.is_file():
+        dst_client = PCAPS_DIR / f"{run_id}_Launch.log"
+        shutil.copy2(client_log, dst_client)
+        archived.append(dst_client)
+
+    if UE3_LAUNCH_LOG.is_file():
+        dst_server = PCAPS_DIR / f"{run_id}_Server_Launch.log"
+        shutil.copy2(UE3_LAUNCH_LOG, dst_server)
+        archived.append(dst_server)
+
+    sha_file = PCAPS_DIR / "SHA256SUMS.txt"
+    with open(sha_file, "a", encoding="utf-8") as sf:
+        for artifact in archived:
+            digest = _compute_sha256(artifact)
+            sf.write(f"{digest}  {artifact.name}\n")
+
+    pkt_summary = ""
+    if shutil.which("capinfos"):
+        res = subprocess.run(["capinfos", "-c", str(pcap_path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            pkt_summary = " | " + res.stdout.strip().splitlines()[-1].strip()
+
+    print(f"[✓] Oracle capture stopped and archived: {pcap_path} ({pcap_size:,} bytes{pkt_summary})")
+    return 0
+
+
+def cmd_capture_status(args: argparse.Namespace) -> int:
+    """Reports active Oracle loopback capture status."""
+    if not CAPTURE_STATE_FILE.is_file():
+        print("Oracle Capture State: STOPPED")
+        return 1
+
+    try:
+        state = json.loads(CAPTURE_STATE_FILE.read_text())
+    except (OSError, json.JSONDecodeError):
+        print("Oracle Capture State: STOPPED (corrupt state file)")
+        return 1
+
+    pid = int(state.get("pid", 0))
+    pcap_path = Path(str(state.get("pcap_path", "")))
+    running = pid > 0 and pid_is_running(pid)
+    size = pcap_path.stat().st_size if pcap_path.is_file() else 0
+    print(f"Oracle Capture State: {'RUNNING' if running else 'EXITED'} (PID: {pid})")
+    print(f"Run ID:               {state.get('run_id')}")
+    print(f"UDP Port:             {state.get('port')}")
+    print(f"Capture File:         {pcap_path} ({size:,} bytes)")
+    return 0 if running else 1
 
 
 def main() -> int:
@@ -567,6 +811,11 @@ def main() -> int:
     # start
     p_start = subparsers.add_parser("start", help="Start the headless dedicated server oracle")
     p_start.add_argument("--map", default=DEFAULT_MAP, help=f"Map package name (default: {DEFAULT_MAP})")
+    p_start.add_argument("--game", default=DEFAULT_GAME, help=f"GameInfo class (default: {DEFAULT_GAME})")
+    p_start.add_argument("--team", default="", help="Optional URL ?Team=<N> parameter")
+    p_start.add_argument("--extra-query", default="", help="Optional extra UE3 URL query parameters")
+    p_start.add_argument("--preset", choices=sorted(PRESETS.keys()), default=None, help="Named preset (e.g. shootingrange)")
+    p_start.add_argument("--wait", type=int, default=0, help="Wait up to N seconds for UDP port to bind")
     p_start.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"UDP port (default: {DEFAULT_PORT})")
     p_start.add_argument("--multihome", default=DEFAULT_MULTIHOME, help=f"Bind host/interface (default: {DEFAULT_MULTIHOME})")
     p_start.add_argument("--daemon", action="store_true", default=True, help="Run as background daemon (default)")
@@ -578,6 +827,11 @@ def main() -> int:
     # restart
     p_restart = subparsers.add_parser("restart", help="Restart the dedicated server oracle")
     p_restart.add_argument("--map", default=DEFAULT_MAP, help=f"Map package name (default: {DEFAULT_MAP})")
+    p_restart.add_argument("--game", default=DEFAULT_GAME, help=f"GameInfo class (default: {DEFAULT_GAME})")
+    p_restart.add_argument("--team", default="", help="Optional URL ?Team=<N> parameter")
+    p_restart.add_argument("--extra-query", default="", help="Optional extra UE3 URL query parameters")
+    p_restart.add_argument("--preset", choices=sorted(PRESETS.keys()), default=None, help="Named preset (e.g. shootingrange)")
+    p_restart.add_argument("--wait", type=int, default=0, help="Wait up to N seconds for UDP port to bind")
     p_restart.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"UDP port (default: {DEFAULT_PORT})")
     p_restart.add_argument("--multihome", default=DEFAULT_MULTIHOME, help=f"Bind host/interface (default: {DEFAULT_MULTIHOME})")
     p_restart.add_argument("--daemon", action="store_true", default=True, help="Run as background daemon")
@@ -590,6 +844,7 @@ def main() -> int:
     # test
     p_test = subparsers.add_parser("test", help="Execute live server lifecycle test and milestone inspection")
     p_test.add_argument("--map", default=DEFAULT_MAP, help="Map package name")
+    p_test.add_argument("--game", default=DEFAULT_GAME, help=f"GameInfo class (default: {DEFAULT_GAME})")
     p_test.add_argument("--port", type=int, default=DEFAULT_PORT, help="UDP port")
     p_test.add_argument("--multihome", default=DEFAULT_MULTIHOME, help=f"Bind host/interface (default: {DEFAULT_MULTIHOME})")
     p_test.add_argument("--timeout", type=int, default=15, help="Observation timeout in seconds (default: 15)")
@@ -598,11 +853,37 @@ def main() -> int:
     p_client = subparsers.add_parser("client", help="Launch retail Paladins client connected to Oracle")
     p_client.add_argument("--host", default="127.0.0.1", help="Target server host (default: 127.0.0.1)")
     p_client.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Target server UDP port (default: {DEFAULT_PORT})")
+    p_client.add_argument("--game", default=DEFAULT_GAME, help=f"GameInfo class (default: {DEFAULT_GAME})")
+    p_client.add_argument("--team", default="", help="Optional URL ?Team=<N> parameter")
+    p_client.add_argument("--extra-query", default="", help="Optional extra UE3 URL query parameters")
+    p_client.add_argument("--preset", choices=sorted(PRESETS.keys()), default=None, help="Named preset (e.g. shootingrange)")
+    p_client.add_argument("--console-log", action="store_true", default=False, help="Enable external -log GUI console window")
     p_client.add_argument("--map", default="", help="Connection URL query string")
+
+    # capture
+    p_capture = subparsers.add_parser("capture", help="Manage detached loopback dumpcap capture for Oracle")
+    cap_sub = p_capture.add_subparsers(dest="cap_cmd", help="Capture action")
+    p_cap_start = cap_sub.add_parser("start", help="Start detached loopback dumpcap capture")
+    p_cap_start.add_argument("--run-id", default="CAP-05_oracle_shootingrange", help="Capture run identifier")
+    p_cap_start.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"UDP port filter (default: {DEFAULT_PORT})")
+    cap_sub.add_parser("stop", help="Stop capture, archive Launch.logs, and append SHA256SUMS.txt")
+    cap_sub.add_parser("status", help="Show active Oracle capture status")
 
     args = parser.parse_args()
     if not args.subcommand:
         parser.print_help()
+        return 0
+
+    if args.subcommand == "capture":
+        cap_dispatch = {
+            "start": cmd_capture_start,
+            "stop": cmd_capture_stop,
+            "status": cmd_capture_status,
+        }
+        cap_handler = cap_dispatch.get(getattr(args, "cap_cmd", None))
+        if cap_handler:
+            return cap_handler(args)
+        p_capture.print_help()
         return 0
 
     dispatch = {
