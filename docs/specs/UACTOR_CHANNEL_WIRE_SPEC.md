@@ -14,7 +14,7 @@
 > - `Engine.upk` (UE3 v893, licensee `0`, cooker `393358`, `3,813,766` bytes, SHA-256 `c8541aa0ab647d1952da0cbd0c7c36e236fcc1b6f12f48b6fc047bae19e91e48`)  
 > - `TgGame.upk` (UE3 v893, licensee `0`, cooker `393358`, `9,672,524` bytes, SHA-256 `dd1fa76a3583c64305a305f7d7177c441356463f31a2531bb25d1bf0921bdbf8`)  
 > **Empirical Parity Proof**: Verified bit-exact (`0` leftover bits, `0` parse errors) against live headless Wine Retail Oracle (`ADOPT-09`, `?exudp=0`) bunches (`ch=3, 4, 5, 12, 13, 80, 81`) captured in `oracle_probe_trace.json` (`464,255` bytes, SHA-256 `d57c83353cf4fa531d8b546885b5726b9a9b2a0fc50170430ac28a93e404564e`) and full-session `CAP-04` (`EV-PCAP-004`, `3,912` UDP 7000 datagrams; `3,898/3,898` non-empty decoded, `91/91` S->C channels `ch=3..93` & `907/907` S->C bunches, `2,785/2,785` C->S bunches, `0` errors), plus `1,895/1,895` Flight 036 C->S bunches and `465` live Flight 037 `ServerMove`s (`0` skipped bunches, `0` corrections).  
-> **Current Status**: **Flights 037, 039 (`fef3599`) & 040 (`87bd5cd`) Verified Live; Flight 041a/041b Implemented & Unit/Real-UPK Verified (Pending Live Client Playtest, `228` Rust Tests)** — `crates/immortal-extract`, `crates/immortal-net`, and `crates/immortal-server` open `9` core `UActorChannel`s (`ch=3, 4, 5, 45, 46, 57, 61, 80, 81`) + `12` `TgDevice` channels (`ch=48..56, 58..60`) accepted by retail `8.1.5839.0` with `0` errors, rendering archway Fernando (`ch=4`), possessing playable `PlayerWalking` (`Hard(915)`) Fernando (`ch=5`, `465` live `ServerMove`s), and populating all 5 `UIHudSkills` ability icons via deferred `0x27` `SEND_INVENTORY` with live Flame Lance (`10774`), Charge (`10289`), and Fireball (`11481`) firing & hits (`FLIGHT-040_immortal_interactive`). Flight 041a/041b adds 44B `COMBAT_MESSAGE`, unified damage replication (`r_CurrentPropValues[19]`), delayed ammo regen (`55`/`56`), 2-bit `TG_REP_DEVICE_STATE` (`UByteProperty::NetSerializeItem` `0x1401f00f0` fixed-width `SerializeBits(appCeilLogTwo(Enum->Names.Num() - 1))` using raw `Enum->Names.Num()`: `TG_REP_DEVICE_STATE` `N=5 -> 2` fixed bits, `TG_EQUIP_POINT` `N=50 -> 6` fixed bits), PRI Ultimate charge (`66`/`67`), `E` Immortal (`13008`), and `RMB` Shield (`11059`) deployable channels (`TgDeploy_ShieldFernando`, `TgRepInfo_Deployable`, `TgEffectManager`) awaiting live playtest. (`OBL-UDP-003` & `OBL-UDP-004` satisfied; `OBL-PROP-001` shop/deck open.)
+> **Current Status**: **Flights 037, 039 (`fef3599`), 040 (`87bd5cd`) & 041 (`7836d9c`) Verified Live (`237` Rust Tests)** — `crates/immortal-extract`, `crates/immortal-net`, and `crates/immortal-server` open `9` core `UActorChannel`s (`ch=3, 4, 5, 45, 46, 57, 61, 80, 81`) + `12` `TgDevice` channels (`ch=48..56, 58..60`) accepted by retail `8.1.5839.0` with `0` errors, unlock full `WASD`/mouse/`ESC` under normal MCTS (`QueueState` `434 -> 435 -> 434` cache-breaker), render archway Fernando (`ch=4`), possess playable `PlayerWalking` (`Hard(915)`) Fernando (`ch=5`, `465` live `ServerMove`s), populate all 5 `UIHudSkills` icons via deferred `0x27` `SEND_INVENTORY`, and deliver live-verified combat: Flame Lance (`10774`, `35`/tick + `-2` ammo + delayed regen `55`/`56` + `40` burn DoT), Charge (`10289`, `200`), Fireball (`11481`, `450`), 44B `COMBAT_MESSAGE`, unified damage/HP replication (`r_CurrentPropValues[19]`), 2-bit `TG_REP_DEVICE_STATE` (`UByteProperty::NetSerializeItem` `0x1401f00f0` fixed-width `SerializeBits(appCeilLogTwo(Enum->Names.Num() - 1))` using raw `Enum->Names.Num()`: `N=5 -> 2` fixed bits, `TG_EQUIP_POINT` `N=50 -> 6` fixed bits), `E` Immortal (`13008`, `ch=5` `PROP_IDX_POWER_POOL` synced with `ch=80` `PRI.r_nUltimateCharge` `100.0 -> 0.0 -> 100.0`), `RMB` Shield (`11059`) deployable channels + `ch=46` `TgEffectManager.r_ManagedEffectList[0]` (`rep=25`, `117` bits, `nEffectGroupID=64022`), and live-match GRI (`r_bIsMission=false`, `r_eGameTimerState=3`, `r_bIntroPlayed=true`). (`OBL-UDP-003` & `OBL-UDP-004` satisfied; `OBL-PROP-001` shop/deck open.)
 
 ---
 
@@ -280,7 +280,7 @@ In `CAP-04` Frame 713 (`bOpen=1`, `3203/3203` bits), after replicating `bCollide
 
 ## 7. Flight 039–041 Combat, Ultimate & Deployable Replication Extensions
 
-*(Derived from `CAP-05` (`EV-PCAP-005`), `TgGame.upk` (`EV-UPK-007`), `ShippingPC-ChaosGame.exe` (`EV-BIN-001`), live-flown Flights 039–040 (`fef3599`, `87bd5cd`), and unit/real-UPK-verified Flight 041a/041b awaiting live client playtest.)*
+*(Derived from `CAP-05` (`EV-PCAP-005`), `TgGame.upk` (`EV-UPK-007`), `ShippingPC-ChaosGame.exe` (`EV-BIN-001`), and live-verified Flights 039–041 (`fef3599`, `87bd5cd`, `7836d9c`).)*
 
 ### 7.1 `UByteProperty::NetSerializeItem` Fixed-Width Enum Wire Rule (`0x1401f00f0`)
 
@@ -306,6 +306,7 @@ In `CAP-04` Frame 713 (`bOpen=1`, `3203/3203` bits), after replicating `bCollide
 | `TgPawn_Fernando` (`ch=4`, `ch=5`) | `Health` | `35` | `IntProperty` | Authoritative integer HP replicated on damage |
 | `TgPawn_Fernando` (`ch=4`, `ch=5`) | `GroundSpeed` | `41` | `FloatProperty` | Movement speed (`175.0` during `E` Immortal) |
 | `TgPawn_Fernando` (`ch=5`) | `r_bIsCCImmune` | `105` | `BoolProperty` | `true` while `E` Immortal (`13008`) is active |
+| `TgPawn_Fernando` (`ch=5`) | `r_CurrentPropValues[2]` | `148` (`ArrayIndex=2`) | `FloatProperty` | **`PROP_IDX_POWER_POOL`** (Flight 041l, read by `ATgPawn::GetPowerPool()` `0x14121d180` against `GetMaxPowerPool()` `[1]=100.0` & `GetCost()=100.0`): synced with `ch=80` `PRI.r_nUltimateCharge` on spawn (`100.0`), `E` Immortal cast (`0.0`), and passive/damage recharge (`0.0 -> 100.0`) |
 | `TgPawn_Fernando` (`ch=4`, `ch=5`) | `r_CurrentPropValues[19]` | `148` (`ArrayIndex=19`) | `FloatProperty` | **Current float HP** (updated on every damage event; note `[17]` holds static `MaxHealth`) |
 | `TgPawn_Fernando` (`ch=5`) | `r_ShieldDisplayType` | `263` | **`IntProperty`** | Set to `1` while `RMB` Shield (`11059`) is raised |
 | `TgPawn_Fernando` (`ch=5`) | `r_ReplicatedDeviceState[idx]` | *(static array)* | `ByteProperty` (`TG_REP_DEVICE_STATE`, `N=5`, fixed 2-bit `SerializeBits(2)`) | `[2] = 1` for `E` Immortal (`equipped_at=2`); `[16] = 1` for `RMB` Shield (`equipped_at=16`) |
@@ -313,15 +314,16 @@ In `CAP-04` Frame 713 (`bOpen=1`, `3203/3203` bits), after replicating `bCollide
 | `TgRepInfo_Player` (`ch=80` local PRI) | `r_nRequiredUltimateCharge` | `66` | `IntProperty` | Set to `100` to initialize HUD Ultimate gauge denominator |
 | `TgRepInfo_Player` (`ch=80` local PRI) | `r_nUltimateCharge` | `67` | `IntProperty` | Initialized to `100`; zeroed on `E` Immortal activation and recharged passively + on damage dealt |
 
-### 7.4 Dynamic `RMB` Shield Deployable Channels (Flight 041b — Unit/Real-UPK Verified)
+### 7.4 Dynamic `RMB` Shield Deployable Channels (Live-Verified: Flight 041, `7836d9c`)
 
-Raising `RMB` Shield (`11059`, `ch=55`) spawns three linked dynamic `UActorChannel`s and binds `r_Deployable (73)` on `ch=55`:
+Raising `RMB` Shield (`11059`, `ch=55`) spawns three linked dynamic `UActorChannel`s, binds `r_Deployable (73)` on `ch=55`, and replicates `ch=46` `TgEffectManager.r_ManagedEffectList[0]`:
 
 | CDO Archetype (`TgGame.upk`) | `TgGame` `NetIndex` | `FClassNetCache` `MaxIndex` | Lifecycle |
 | :--- | :---: | :---: | :--- |
 | `Default__TgDeploy_ShieldFernando` | `22046` | `46` | Spawned on `RMB` activation; linked via `ch=55` `r_Deployable (73)`; sets `bCollideActors = false`, `r_nReplicateDestroyIt (37) = 1` on teardown |
 | `Default__TgRepInfo_Deployable` | `54174` | `45` | Deployable replication info (`r_nHealthCurrent`, `r_nHealthMaximum`, `r_DeployableOwner`, `r_nUniqueDeployableId`; closed via reliable `CLOSE` on teardown) |
 | `Default__TgEffectManager` | `39558` | *(standard)* | Effect manager attached to the shield deployable |
+| `TgEffectManager` (`ch=46`, Pawn) | *(existing actor)* | `rep=25` (`r_ManagedEffectList[0]`) | Replicated (`117` bits, `nEffectGroupID=64022`, Flight 041k) on Shield start/stop/Mount-cancel so stationary Shield stays locked forward |
 
 - **Idempotent Teardown**: Triggered by `OnCanceled`, `InterruptFiringServerOnly`, or `ServerStopFire` on `ch=55` -> emits `ClientStartCooldown(0.5)` + `ClientInterrupt(false)`, sets `bCollideActors = false` & `r_nReplicateDestroyIt (37) = 1` on `Default__TgDeploy_ShieldFernando`, clears `r_ReplicatedDeviceState[16]` / `r_ShieldDisplayType`, and sends reliable `CLOSE` (`bClose = 1`) on all 3 deployable channels.
 
@@ -333,4 +335,4 @@ Raising `RMB` Shield (`11059`, `ch=55`) spawns three linked dynamic `UActorChann
   - `+0x0c` / `+0x10`: `instigator_pawn_id` / `attacker_pawn_id`
   - `+0x14` / `+0x16`: `target_pawn_id` / `target_owner_pawn_id` (`65 -> 64` for local player attacking archway Fernando in `immortal-server`)
 
-> **`PSL-INV-012` Scope Boundary (`OBL-PROP-001` / `UNK-PROP-001`)**: Flights 037, 039 (`fef3599`), and 040 (`87bd5cd`) verified `ServerMove`, `ServerAcknowledgePossession`, 12 `TgDevice` opens, deferred `0x27` `SEND_INVENTORY` (`UIHudSkills`), and live Flame Lance/Charge/Fireball firing & collisions. Flight 041a/041b (Section 7 damage replication, ammo regen, 2-bit `TG_REP_DEVICE_STATE`, PRI Ultimate charge, `E` Immortal, and `RMB` Shield deployables) is **implemented and unit/real-UPK verified (`228` Rust workspace tests passing)** and awaits its live interactive client playtest. `ServerPurchaseItem` (`Rep=165`) and `m_CardDeck`/talent wire captures remain open under `OBL-PROP-001`.
+> **`PSL-INV-012` Scope Boundary (`OBL-PROP-001` / `UNK-PROP-001`)**: Flights 037, 039 (`fef3599`), 040 (`87bd5cd`), and 041 (`7836d9c`) verified `ServerMove`, `ServerAcknowledgePossession`, 12 `TgDevice` opens, deferred `0x27` `SEND_INVENTORY` (`UIHudSkills`), full MCTS `WASD`/mouse/`ESC`, and live 5-ability combat (Section 7 damage/burn DoT replication, ammo regen, 2-bit `TG_REP_DEVICE_STATE`, `PROP_IDX_POWER_POOL` + PRI Ultimate charge, `E` Immortal, `RMB` Shield deployables + `ch=46` `TgEffectManager`, and live-match GRI) with **`237` Rust workspace tests passing**. `ServerPurchaseItem` (`Rep=165`) and `m_CardDeck`/talent wire captures remain open under `OBL-PROP-001`.
