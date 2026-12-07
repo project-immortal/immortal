@@ -93,6 +93,8 @@ pub const EFFECT_MANAGER_CHANNEL_INDEX: u32 = 45;
 pub const PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX: u32 = 46;
 pub const INVENTORY_MANAGER_CHANNEL_INDEX: u32 = 47;
 pub const FLAME_LANCE_CHANNEL_INDEX: u32 = 48;
+pub const SHIELD_DEVICE_CHANNEL_INDEX: u32 = 55;
+pub const MOUNT_CHANNEL_INDEX: u32 = 58;
 pub const TASK_FORCE_CHANNEL_INDEX: u32 = 57;
 pub const BOT_PRI_CHANNEL_INDEX: u32 = 61;
 pub const ENEMY_TASK_FORCE_CHANNEL_INDEX: u32 = 70;
@@ -115,6 +117,7 @@ pub const REP_INFO_DEPLOYABLE_CLASS: &str = "TgRepInfo_Deployable";
 
 pub const EQP_AUTO: u32 = 1;
 pub const FERNANDO_IMMORTAL_DEVICE_SLOT: u8 = 2;
+pub const FERNANDO_MOUNT_DEVICE_SLOT: u8 = 23;
 pub const FERNANDO_SHIELD_DEVICE_SLOT: u8 = 16;
 pub const RDS_INACTIVE: u32 = 0;
 pub const RDS_FIRING: u32 = 1;
@@ -122,6 +125,7 @@ pub const FLAME_LANCE_MAX_AMMO: i32 = 100;
 pub const DEFAULT_REQUIRED_ULTIMATE_CHARGE: i32 = 100;
 pub const FERNANDO_DEFAULT_GROUND_SPEED: f32 = 350.0;
 pub const FERNANDO_IMMORTAL_GROUND_SPEED: f32 = 175.0;
+pub const FERNANDO_MOUNT_GROUND_SPEED: f32 = 595.0;
 pub const FERNANDO_IMMORTAL_DURATION_SECS: f32 = 4.0;
 pub const FERNANDO_SHIELD_DEPLOYABLE_ID: i32 = 704;
 pub const FERNANDO_SHIELD_PHYSICAL_TYPE: i32 = 10035;
@@ -727,6 +731,13 @@ impl ActorReplicationSchemas {
             v
         };
 
+        let device_mount = hermetic_device_subclass(DEVICE_MOUNT_CLASS, 90)
+            .with_fields([
+                hermetic_rpc(88, "TgDevice_Mount", "ClientGiveUpMounting", vec![]),
+                hermetic_rpc(89, "TgDevice_Mount", "ClientStartMount", vec![]),
+            ])
+            .expect("Hermetic TgDevice_Mount ClassNetCacheView");
+
         Self {
             manifest,
             archetypes,
@@ -741,7 +752,7 @@ impl ActorReplicationSchemas {
             device_charge_fernando: hermetic_device_subclass(DEVICE_CHARGE_FERNANDO_CLASS, 89),
             device_emote: hermetic_device_subclass(DEVICE_EMOTE_CLASS, 89),
             device_spray: hermetic_device_subclass(DEVICE_SPRAY_CLASS, 90),
-            device_mount: hermetic_device_subclass(DEVICE_MOUNT_CLASS, 90),
+            device_mount,
             device_fernando_inhand,
             deploy_shield_fernando: hermetic_deploy_shield_fernando_view(),
             rep_info_deployable: hermetic_rep_info_deployable_view(),
@@ -1585,6 +1596,7 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
             hermetic_rpc(79, "TgPawn", "ServerRequestFiremodeModifications", vec![]),
             hermetic_prop(105, "TgPawn", "r_bIsCCImmune", NetPropertyType::Bool, 1),
             hermetic_prop(109, "TgPawn", "r_bIsInItemShop", NetPropertyType::Bool, 1),
+            hermetic_prop(117, "TgPawn", "r_bIsMounted", NetPropertyType::Bool, 1),
             hermetic_prop(
                 138,
                 "TgPawn",
@@ -1793,6 +1805,13 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                68,
+                REP_INFO_PLAYER_CLASS,
+                "r_fUltReadyInSecs",
+                NetPropertyType::Float,
+                1,
+            ),
+            hermetic_prop(
                 70,
                 REP_INFO_PLAYER_CLASS,
                 "r_nLaneId",
@@ -1863,6 +1882,13 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 REP_INFO_PLAYER_CLASS,
                 "r_nVisibilityMask",
                 NetPropertyType::Byte { enum_count: None },
+                1,
+            ),
+            hermetic_prop(
+                109,
+                REP_INFO_PLAYER_CLASS,
+                "r_bUltimateIsReady",
+                NetPropertyType::Bool,
                 1,
             ),
             hermetic_prop(
@@ -3064,6 +3090,7 @@ pub struct ReplicationSession {
     pub dynamic_channel_sequences: HashMap<u32, u32>,
     pub immortal_active: bool,
     pub immortal_expires_at_secs: Option<f32>,
+    pub is_mounted: bool,
     pub ultimate_charge: i32,
     pub required_ultimate_charge: i32,
     pub ult_passive_accum: f32,
@@ -3156,6 +3183,7 @@ impl ReplicationSession {
             dynamic_channel_sequences: HashMap::new(),
             immortal_active: false,
             immortal_expires_at_secs: None,
+            is_mounted: false,
             ultimate_charge: DEFAULT_REQUIRED_ULTIMATE_CHARGE,
             required_ultimate_charge: DEFAULT_REQUIRED_ULTIMATE_CHARGE,
             ult_passive_accum: 0.0,
@@ -4152,6 +4180,13 @@ impl ReplicationSession {
                     0,
                     NetValue::Int(self.ultimate_charge),
                 )?,
+                prop_item(pri_cache, "r_fUltReadyInSecs", 0, NetValue::Float(0.0))?,
+                prop_item(
+                    pri_cache,
+                    "r_bUltimateIsReady",
+                    0,
+                    NetValue::Bool(self.ultimate_charge >= self.required_ultimate_charge),
+                )?,
                 prop_item(
                     pri_cache,
                     "r_nPacingType",
@@ -4809,8 +4844,42 @@ impl ReplicationSession {
             (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerRequestPurchaseAllTempItems") => {
                 tracing::info!("🛒 C->S ch=3 ServerRequestPurchaseAllTempItems received");
             }
+            (MOUNT_CHANNEL_INDEX, "ServerStartFire") => return self.handle_mount_start(schemas),
+            (
+                MOUNT_CHANNEL_INDEX,
+                "ServerStopFire"
+                | "OnCanceled"
+                | "InterruptFiringServerOnly"
+                | "InterruptFiring"
+                | "ServerForceStopFire",
+            ) => {
+                return if self.is_mounted {
+                    self.encode_dismount_bunches(schemas)
+                } else {
+                    Ok(Vec::new())
+                };
+            }
             (ch, rpc_name) if is_fernando_device_channel(ch) => {
-                return self.handle_device_rpc(ch, rpc_name, params, schemas, world);
+                let mut replies = Vec::new();
+                let skip_auto_dismount = ch == 49
+                    && (self.immortal_active
+                        || self.ultimate_charge < self.required_ultimate_charge);
+                if self.is_mounted
+                    && !skip_auto_dismount
+                    && matches!(ch, 48 | 49 | 50 | 51 | 55)
+                    && matches!(
+                        rpc_name,
+                        "ServerStartFire"
+                            | "ServerRestartFireLoop"
+                            | "ServerInstantFire"
+                            | "ServerInstantFireSingleImpact"
+                            | "ServerProjectileFire"
+                    )
+                {
+                    replies.extend(self.encode_dismount_bunches(schemas)?);
+                }
+                replies.extend(self.handle_device_rpc(ch, rpc_name, params, schemas, world)?);
+                return Ok(replies);
             }
             (
                 INVENTORY_MANAGER_CHANNEL_INDEX,
@@ -5106,12 +5175,20 @@ impl ReplicationSession {
             pri_cache,
             &ActorBunch {
                 open_header: None,
-                items: vec![prop_item(
-                    pri_cache,
-                    "r_nUltimateCharge",
-                    0,
-                    NetValue::Int(self.ultimate_charge),
-                )?],
+                items: vec![
+                    prop_item(
+                        pri_cache,
+                        "r_nUltimateCharge",
+                        0,
+                        NetValue::Int(self.ultimate_charge),
+                    )?,
+                    prop_item(
+                        pri_cache,
+                        "r_bUltimateIsReady",
+                        0,
+                        NetValue::Bool(self.ultimate_charge >= self.required_ultimate_charge),
+                    )?,
+                ],
             },
         )
         .map_err(Into::into)
@@ -5839,18 +5916,6 @@ impl ReplicationSession {
                         NetValue::Int(FERNANDO_SHIELD_CACHED_MAX_HEALTH),
                     )?,
                     prop_item(shield_cache, "r_nFlashFireCount", 0, NetValue::Byte(1))?,
-                    prop_item(
-                        shield_cache,
-                        "r_DRI",
-                        0,
-                        NetValue::Object(ObjectRef::DynamicChannel(dri_ch)),
-                    )?,
-                    prop_item(
-                        shield_cache,
-                        "r_EffectManager",
-                        0,
-                        NetValue::Object(ObjectRef::DynamicChannel(fx_ch)),
-                    )?,
                 ],
             },
         )?;
@@ -5962,6 +6027,32 @@ impl ReplicationSession {
             },
         )?;
 
+        // 3b. Follow-up update on shield_ch linking r_DRI and r_EffectManager after dri_ch/fx_ch are open
+        let shield_link_seq = self.next_dynamic_channel_seq(shield_ch);
+        let shield_link_update = ActorBunchCodec::encode_to_bunch(
+            shield_ch,
+            shield_link_seq,
+            true,
+            shield_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(
+                        shield_cache,
+                        "r_DRI",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(dri_ch)),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "r_EffectManager",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(fx_ch)),
+                    )?,
+                ],
+            },
+        )?;
+
         // 4. Update ch=55: r_Deployable = DynCh(shield_ch)
         let dev_cache = fernando_device_spec_for_channel(ch_index)
             .map(|s| schemas.for_device_archetype(s.archetype))
@@ -6009,9 +6100,121 @@ impl ReplicationSession {
             shield_open,
             dri_open,
             fx_open,
+            shield_link_update,
             ch55_update,
             ch5_update,
         ])
+    }
+
+    fn handle_mount_start(&mut self, schemas: &ActorReplicationSchemas) -> Result<Vec<Bunch>> {
+        if self.immortal_active {
+            return Ok(Vec::new());
+        }
+        let mut replies = Vec::new();
+        if self.active_shield_channels.is_some() {
+            replies.extend(self.handle_shield_teardown(SHIELD_DEVICE_CHANNEL_INDEX, schemas)?);
+        }
+        if self.is_mounted {
+            replies.extend(self.encode_dismount_bunches(schemas)?);
+            return Ok(replies);
+        }
+
+        self.is_mounted = true;
+        let mount_cache = &schemas.device_mount;
+        let mount_seq = self.next_device_seq(MOUNT_CHANNEL_INDEX);
+        replies.push(ActorBunchCodec::encode_to_bunch(
+            MOUNT_CHANNEL_INDEX,
+            mount_seq,
+            true,
+            mount_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![rpc_item(mount_cache, "ClientStartMount", vec![])?],
+            },
+        )?);
+
+        let pawn_cache = &schemas.pawn_fernando;
+        let pawn_seq = self.next_playable_pawn_seq();
+        replies.push(ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            pawn_seq,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(pawn_cache, "r_bIsMounted", 0, NetValue::Bool(true))?,
+                    prop_item(
+                        pawn_cache,
+                        "r_ReplicatedDeviceState",
+                        FERNANDO_MOUNT_DEVICE_SLOT,
+                        NetValue::Enum(RDS_FIRING),
+                    )?,
+                    prop_item(
+                        pawn_cache,
+                        "GroundSpeed",
+                        0,
+                        NetValue::Float(FERNANDO_MOUNT_GROUND_SPEED),
+                    )?,
+                ],
+            },
+        )?);
+        Ok(replies)
+    }
+
+    fn encode_dismount_bunches(&mut self, schemas: &ActorReplicationSchemas) -> Result<Vec<Bunch>> {
+        self.is_mounted = false;
+        let mount_cache = &schemas.device_mount;
+        let mount_seq = self.next_device_seq(MOUNT_CHANNEL_INDEX);
+        let ch58_dismount = ActorBunchCodec::encode_to_bunch(
+            MOUNT_CHANNEL_INDEX,
+            mount_seq,
+            true,
+            mount_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    rpc_item(mount_cache, "ClientGiveUpMounting", vec![])?,
+                    rpc_item(
+                        mount_cache,
+                        "ClientInterrupt",
+                        vec![rpc_param(
+                            "bServerFireFailed",
+                            Some(vec![NetValue::Bool(false)]),
+                        )],
+                    )?,
+                ],
+            },
+        )?;
+
+        let pawn_cache = &schemas.pawn_fernando;
+        let pawn_seq = self.next_playable_pawn_seq();
+        let ch5_dismount = ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            pawn_seq,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(pawn_cache, "r_bIsMounted", 0, NetValue::Bool(false))?,
+                    prop_item(
+                        pawn_cache,
+                        "r_ReplicatedDeviceState",
+                        FERNANDO_MOUNT_DEVICE_SLOT,
+                        NetValue::Enum(RDS_INACTIVE),
+                    )?,
+                    prop_item(
+                        pawn_cache,
+                        "GroundSpeed",
+                        0,
+                        NetValue::Float(FERNANDO_DEFAULT_GROUND_SPEED),
+                    )?,
+                ],
+            },
+        )?;
+
+        Ok(vec![ch58_dismount, ch5_dismount])
     }
 
     fn handle_shield_teardown(
@@ -7500,6 +7703,26 @@ mod tests {
             lookup_rep_index(&schemas.rep_info_player, "r_nUltimateCharge").unwrap(),
             67
         );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_player, "r_fUltReadyInSecs").unwrap(),
+            68
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_player, "r_bUltimateIsReady").unwrap(),
+            109
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.pawn_fernando, "r_bIsMounted").unwrap(),
+            117
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.device_mount, "ClientGiveUpMounting").unwrap(),
+            88
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.device_mount, "ClientStartMount").unwrap(),
+            89
+        );
         assert!(matches!(
             schemas
                 .pawn_fernando
@@ -7538,6 +7761,7 @@ mod tests {
         verify_cap04_actor_channel_opens(&schemas);
         verify_flight041b_shield_and_immortal_with_schemas(&schemas);
         verify_flight041c_device_subclass_schemas(&schemas);
+        verify_flight041h_ult_shield_mount_with_schemas(&schemas);
     }
 
     #[test]
@@ -7777,7 +8001,7 @@ mod tests {
             .unwrap();
         assert!(session.shield_barrier.is_some());
         assert!(session.active_shield_channels.is_some());
-        assert_eq!(sh_replies.len(), 5);
+        assert_eq!(sh_replies.len(), 6);
         assert!(sh_replies[0].header.flags.b_open);
 
         let _ = session
@@ -8410,7 +8634,7 @@ mod tests {
             .unwrap();
         assert_eq!(session.active_shield_channels, Some((90, 91, 92)));
         assert!(session.shield_barrier.is_some());
-        assert_eq!(sh_open.len(), 5);
+        assert_eq!(sh_open.len(), 6);
 
         let spawn_layout = ActorSpawnLayout {
             has_location: true,
@@ -8482,21 +8706,9 @@ mod tests {
             ReplicatedItem::Property { name, value: NetValue::Byte(1), .. }
                 if name == "r_nFlashFireCount"
         )));
-        assert!(dec_shield.items.iter().any(|it| matches!(
+        assert!(!dec_shield.items.iter().any(|it| matches!(
             it,
-            ReplicatedItem::Property {
-                name,
-                value: NetValue::Object(ObjectRef::DynamicChannel(91)),
-                ..
-            } if name == "r_DRI"
-        )));
-        assert!(dec_shield.items.iter().any(|it| matches!(
-            it,
-            ReplicatedItem::Property {
-                name,
-                value: NetValue::Object(ObjectRef::DynamicChannel(92)),
-                ..
-            } if name == "r_EffectManager"
+            ReplicatedItem::Property { name, .. } if name == "r_DRI" || name == "r_EffectManager"
         )));
 
         // 3b. OPEN dri_ch (91)
@@ -8568,10 +8780,34 @@ mod tests {
                 if name == "r_bRelevancyNotify"
         )));
 
+        // 3c-2. Follow-up update on shield_ch (90) linking r_DRI and r_EffectManager
+        assert_eq!(sh_open[3].header.ch_index, 90);
+        assert!(!sh_open[3].header.flags.b_open);
+        assert_eq!(sh_open[3].header.ch_sequence, 2);
+        let dec_shield_link =
+            ActorBunchCodec::decode_bunch(&sh_open[3], &schemas.deploy_shield_fernando, None)
+                .unwrap();
+        assert!(dec_shield_link.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(91)),
+                ..
+            } if name == "r_DRI"
+        )));
+        assert!(dec_shield_link.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(92)),
+                ..
+            } if name == "r_EffectManager"
+        )));
+
         // 3d. ch=55 r_Deployable = DynCh(90)
-        assert_eq!(sh_open[3].header.ch_index, 55);
+        assert_eq!(sh_open[4].header.ch_index, 55);
         let dec_ch55_open =
-            ActorBunchCodec::decode_bunch(&sh_open[3], &schemas.device_fernando_inhand, None)
+            ActorBunchCodec::decode_bunch(&sh_open[4], &schemas.device_fernando_inhand, None)
                 .unwrap();
         assert!(dec_ch55_open.items.iter().any(|it| matches!(
             it,
@@ -8583,9 +8819,9 @@ mod tests {
         )));
 
         // 3e. ch=5 r_ReplicatedDeviceState[16] = RDS_FIRING, r_ShieldDisplayType = 1
-        assert_eq!(sh_open[4].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
+        assert_eq!(sh_open[5].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
         let dec_ch5_open =
-            ActorBunchCodec::decode_bunch(&sh_open[4], &schemas.pawn_fernando, None).unwrap();
+            ActorBunchCodec::decode_bunch(&sh_open[5], &schemas.pawn_fernando, None).unwrap();
         assert!(dec_ch5_open.items.iter().any(|it| matches!(
             it,
             ReplicatedItem::Property {
@@ -8693,7 +8929,7 @@ mod tests {
 
         // 4c. ch=90: bCollideActors=false, r_nReplicateDestroyIt=1
         assert_eq!(sh_close[2].header.ch_index, 90);
-        assert_eq!(sh_close[2].header.ch_sequence, 2);
+        assert_eq!(sh_close[2].header.ch_sequence, 3);
         let dec_shield_destroy =
             ActorBunchCodec::decode_bunch(&sh_close[2], &schemas.deploy_shield_fernando, None)
                 .unwrap();
@@ -8709,7 +8945,7 @@ mod tests {
         )));
 
         // 4d. Reliable CLOSE bunches on 90, 91, 92 with wire round-trip verification
-        for (idx, (expected_ch, expected_seq)) in [(90, 3), (91, 2), (92, 2)].into_iter().enumerate()
+        for (idx, (expected_ch, expected_seq)) in [(90, 4), (91, 2), (92, 2)].into_iter().enumerate()
         {
             let b = &sh_close[3 + idx];
             assert_eq!(b.header.ch_index, expected_ch);
@@ -9078,6 +9314,316 @@ mod tests {
             it,
             ReplicatedItem::Rpc { name, .. } if name == "ClientStartCooldown"
         )));
+    }
+
+    fn verify_flight041h_ult_shield_mount_with_schemas(schemas: &ActorReplicationSchemas) {
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        let open_bunches = session.open_real_actor_channels(schemas).unwrap();
+
+        // 1. PRI open bunch (ch=80) includes r_fUltReadyInSecs=0.0 and r_bUltimateIsReady=true
+        let pri_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == PRI_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=80 open bunch");
+        let (_, pri_layout) = schemas.for_channel(PRI_CHANNEL_INDEX).unwrap();
+        let pri_dec =
+            ActorBunchCodec::decode_bunch(pri_open, &schemas.rep_info_player, Some(pri_layout))
+                .unwrap();
+        assert!(pri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "r_fUltReadyInSecs" && v.abs() < 1e-4
+        )));
+        assert!(pri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bUltimateIsReady"
+        )));
+
+        // 2. Immortal start sets r_bUltimateIsReady=false; recharge to 100 sets r_bUltimateIsReady=true
+        let imm_start = session
+            .process_inbound_actor_bunch(
+                49,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_fernando_immortal, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        let ch80_cast =
+            ActorBunchCodec::decode_bunch(&imm_start[1], &schemas.rep_info_player, None).unwrap();
+        assert!(ch80_cast.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(false), .. }
+                if name == "r_bUltimateIsReady"
+        )));
+        let exp = session.immortal_expires_at_secs.unwrap();
+        let _ = session.tick_combat(exp, schemas).unwrap();
+        let _ = session.tick_combat(exp + 198.5, schemas).unwrap();
+        assert_eq!(session.ultimate_charge, 99);
+        let full_tick = session.tick_combat(exp + 200.5, schemas).unwrap();
+        assert_eq!(session.ultimate_charge, 100);
+        let ch80_ready =
+            ActorBunchCodec::decode_bunch(&full_tick[0], &schemas.rep_info_player, None).unwrap();
+        assert!(ch80_ready.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bUltimateIsReady"
+        )));
+
+        // 3. Shield active -> Shift Mount (ch=58 ServerStartFire) tears down Shield first, then mounts
+        let _ = session
+            .process_inbound_actor_bunch(
+                SHIELD_DEVICE_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_fernando_inhand, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.active_shield_channels.is_some());
+
+        let mount_replies = session
+            .process_inbound_actor_bunch(
+                MOUNT_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.active_shield_channels.is_none());
+        assert!(session.is_mounted);
+        // Shield teardown emits 6 bunches (ch55, ch5, ch90 destroy, 3 closes), followed by ch58 ClientStartMount + ch5 mount props
+        assert_eq!(mount_replies.len(), 8);
+        let ch58_mount =
+            ActorBunchCodec::decode_bunch(&mount_replies[6], &schemas.device_mount, None).unwrap();
+        assert!(ch58_mount.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Rpc { name, .. } if name == "ClientStartMount"
+        )));
+        let ch5_mount =
+            ActorBunchCodec::decode_bunch(&mount_replies[7], &schemas.pawn_fernando, None).unwrap();
+        assert!(ch5_mount.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bIsMounted"
+        )));
+        assert!(ch5_mount.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                array_index: 23,
+                value: NetValue::Enum(RDS_FIRING),
+                ..
+            } if name == "r_ReplicatedDeviceState"
+        )));
+        assert!(ch5_mount.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "GroundSpeed" && (*v - 595.0).abs() < 1e-3
+        )));
+
+        // 4. Firing Flame Lance (ch=48) while mounted auto-dismounts cleanly
+        let fire_while_mounted = session
+            .process_inbound_actor_bunch(
+                FLAME_LANCE_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_fernando_inhand, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(!session.is_mounted);
+        let ch58_dismount =
+            ActorBunchCodec::decode_bunch(&fire_while_mounted[0], &schemas.device_mount, None)
+                .unwrap();
+        assert!(ch58_dismount.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Rpc { name, .. } if name == "ClientGiveUpMounting"
+        )));
+        let ch5_dismount =
+            ActorBunchCodec::decode_bunch(&fire_while_mounted[1], &schemas.pawn_fernando, None)
+                .unwrap();
+        assert!(ch5_dismount.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(false), .. }
+                if name == "r_bIsMounted"
+        )));
+        assert!(ch5_dismount.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "GroundSpeed" && (*v - 350.0).abs() < 1e-3
+        )));
+
+        // 5. Re-mount then ServerStopFire on ch=58 dismounts cleanly
+        let _ = session
+            .process_inbound_actor_bunch(
+                MOUNT_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.is_mounted);
+        let stop_mount = session
+            .process_inbound_actor_bunch(
+                MOUNT_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_mount, "ServerStopFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(!session.is_mounted);
+        assert_eq!(stop_mount.len(), 2);
+
+        // 6. Edge-case guards:
+        // (a) Mounted -> charged ch=49 Immortal (dismounts GroundSpeed 350.0, then Immortal 175.0)
+        // (d) Immortal active -> ch=58 Mount (rejected; stays unmounted at 175.0)
+        let _ = session
+            .process_inbound_actor_bunch(
+                MOUNT_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.is_mounted);
+        assert_eq!(session.ultimate_charge, 100);
+        let mounted_imm = session
+            .process_inbound_actor_bunch(
+                49,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![
+                        rpc_item(&schemas.device_fernando_immortal, "ServerStartFire", vec![])
+                            .unwrap(),
+                    ],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(!session.is_mounted);
+        assert!(session.immortal_active);
+        assert_eq!(mounted_imm.len(), 4);
+        let dismount_pawn =
+            ActorBunchCodec::decode_bunch(&mounted_imm[1], &schemas.pawn_fernando, None).unwrap();
+        assert!(dismount_pawn.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "GroundSpeed" && (*v - 350.0).abs() < 1e-3
+        )));
+        let imm_pawn =
+            ActorBunchCodec::decode_bunch(&mounted_imm[2], &schemas.pawn_fernando, None).unwrap();
+        assert!(imm_pawn.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "GroundSpeed" && (*v - 175.0).abs() < 1e-3
+        )));
+
+        let mount_during_imm = session
+            .process_inbound_actor_bunch(
+                MOUNT_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(mount_during_imm.is_empty());
+        assert!(!session.is_mounted);
+        assert!(session.immortal_active);
+
+        // Expire Immortal cleanly before testing uncharged ch=49 & Shield-while-mounted
+        let exp2 = session.immortal_expires_at_secs.unwrap();
+        let _ = session.tick_combat(exp2, schemas).unwrap();
+        assert!(!session.immortal_active);
+        assert_eq!(session.ultimate_charge, 0);
+
+        // (b) Mounted -> uncharged ch=49 (stays mounted)
+        let _ = session
+            .process_inbound_actor_bunch(
+                MOUNT_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.is_mounted);
+        let uncharged_imm = session
+            .process_inbound_actor_bunch(
+                49,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![
+                        rpc_item(&schemas.device_fernando_immortal, "ServerStartFire", vec![])
+                            .unwrap(),
+                    ],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(uncharged_imm.is_empty());
+        assert!(session.is_mounted);
+
+        // (c) Mounted -> ch=55 Shield (dismounts 350.0 before Shield open)
+        let mounted_shield = session
+            .process_inbound_actor_bunch(
+                SHIELD_DEVICE_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![
+                        rpc_item(&schemas.device_fernando_inhand, "ServerStartFire", vec![])
+                            .unwrap(),
+                    ],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(!session.is_mounted);
+        assert!(session.active_shield_channels.is_some());
+        assert_eq!(mounted_shield.len(), 8);
+        let sh_dismount_pawn =
+            ActorBunchCodec::decode_bunch(&mounted_shield[1], &schemas.pawn_fernando, None)
+                .unwrap();
+        assert!(sh_dismount_pawn.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "GroundSpeed" && (*v - 350.0).abs() < 1e-3
+        )));
+        assert!(mounted_shield[2].header.flags.b_open);
+    }
+
+    #[test]
+    fn test_flight041h_ult_shield_mount_hermetic() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        verify_flight041h_ult_shield_mount_with_schemas(&schemas);
     }
 
     #[test]

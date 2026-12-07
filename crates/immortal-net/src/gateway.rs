@@ -254,14 +254,16 @@ async fn handle_connection(
             // If the client submits a champion selection or full-chunk draft frame while matchmaking is active,
             // reactively dispatch the match status 10 confirmation, MapInstanceAssigned (0x15c61937),
             // launch map instance, and ChangeMap (0x847de68b).
-            if (has_fernando || payload_len >= MAX_PAYLOAD_LEN)
+            if (has_fernando
+                || (config.skip_match_invite && post_login_count >= 20 && payload_len >= 1000)
+                || payload_len >= MAX_PAYLOAD_LEN)
                 && post_login_count > 5
                 && matchmaking_started
                 && transition_dispatched
                     .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                     .is_ok()
             {
-                let bot_id = if has_fernando {
+                let bot_id = if has_fernando || config.skip_match_invite {
                     BOT_ID_FERNANDO
                 } else {
                     BOT_ID_VIKTOR
@@ -1054,6 +1056,125 @@ mod tests {
                 .windows(4)
                 .any(|w| w == 0x39d5_ce77u32.to_le_bytes()),
             "reactive skip_match_invite=true must NOT emit 0x39d5ce77"
+        );
+
+        drop(stream);
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_auth_gateway_reactive_fast_path_triggers_on_1000b_frame_at_count_20() {
+        let config = AuthGatewayConfig {
+            bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            post_login_settle_delay_ms: 2000,
+            skip_match_invite: true,
+            ..Default::default()
+        };
+        let gateway = AuthGateway::bind_with_config(config).await.unwrap();
+        let addr = gateway.local_addr().unwrap();
+        let handle = gateway.spawn().unwrap();
+
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+
+        // Step 1: Client Auth Request / Hello (405 bytes, flags 0x0000)
+        let mut hello = Vec::with_capacity(4 + MCTS_CLIENT_AUTH_REQUEST_LEN as usize);
+        hello.extend_from_slice(&MCTS_CLIENT_AUTH_REQUEST_LEN.to_le_bytes());
+        hello.extend_from_slice(&MCTS_CLIENT_AUTH_REQUEST_FLAGS.to_le_bytes());
+        hello.resize(4 + MCTS_CLIENT_AUTH_REQUEST_LEN as usize, 0);
+        stream.write_all(&hello).await.unwrap();
+
+        let mut hello_resp = [0u8; 24];
+        stream.read_exact(&mut hello_resp).await.unwrap();
+
+        // Step 2: Client SendLogin (1117 bytes, flags 0x0000) and drain login/roster frames
+        let mut login = Vec::with_capacity(4 + MCTS_CLIENT_CRYPTO_TICKET_LEN as usize);
+        login.extend_from_slice(&MCTS_CLIENT_CRYPTO_TICKET_LEN.to_le_bytes());
+        login.extend_from_slice(&MCTS_CLIENT_CRYPTO_TICKET_FLAGS.to_le_bytes());
+        login.resize(4 + MCTS_CLIENT_CRYPTO_TICKET_LEN as usize, 0);
+        stream.write_all(&login).await.unwrap();
+
+        let mut login_buf = Vec::new();
+        tokio::time::timeout(tokio::time::Duration::from_secs(2), async {
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                login_buf.extend_from_slice(&buf[..n]);
+                if login_buf
+                    .windows(4)
+                    .any(|w| w == MCTS_FUNCTION_ID_CHAMPION_ROSTER.to_le_bytes())
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for login roster");
+
+        // Step 3: Send 19 small frames, then a 1631B frame without BOT_ID_FERNANDO (post_login_count == 20).
+        let started_at = std::time::Instant::now();
+        for _ in 0..19 {
+            let mut small = Vec::with_capacity(8);
+            small.extend_from_slice(&4u16.to_le_bytes());
+            small.extend_from_slice(&0u16.to_le_bytes());
+            small.extend_from_slice(&[0u8; 4]);
+            stream.write_all(&small).await.unwrap();
+        }
+        let mut frame_1631 = Vec::with_capacity(4 + 1631);
+        frame_1631.extend_from_slice(&1631u16.to_le_bytes());
+        frame_1631.extend_from_slice(&0u16.to_le_bytes());
+        frame_1631.resize(4 + 1631, 0);
+        stream.write_all(&frame_1631).await.unwrap();
+
+        let mut received = Vec::new();
+        let read_res = tokio::time::timeout(tokio::time::Duration::from_secs(2), async {
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                received.extend_from_slice(&buf[..n]);
+                if received
+                    .windows(4)
+                    .any(|w| w == MCTS_FUNCTION_ID_CHANGE_MAP.to_le_bytes())
+                {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(read_res.is_ok(), "timed out waiting for reactive ChangeMap");
+        assert!(
+            started_at.elapsed() < std::time::Duration::from_millis(250),
+            "before 350ms timer cap"
+        );
+        assert!(
+            received
+                .windows(4)
+                .any(|w| w == MCTS_FUNCTION_ID_QUERY_SERVERS.to_le_bytes())
+        );
+        assert!(
+            received
+                .windows(4)
+                .any(|w| w == BOT_ID_FERNANDO.to_le_bytes())
+        );
+        assert_eq!(
+            received
+                .windows(4)
+                .filter(|w| *w == MCTS_FUNCTION_ID_MATCH_STATUS.to_le_bytes())
+                .count(),
+            1
+        );
+        assert!(
+            !received
+                .windows(4)
+                .any(|w| w == MCTS_FUNCTION_ID_QUEUE_STATUS.to_le_bytes())
+        );
+        assert!(
+            !received
+                .windows(4)
+                .any(|w| w == 0x39d5_ce77u32.to_le_bytes())
         );
 
         drop(stream);
