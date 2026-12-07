@@ -178,6 +178,9 @@ pub const ARCHWAY_FERNANDO_PHYSICAL_TYPE: i32 = 10034;
 pub const ARCHWAY_FERNANDO_PACING_TYPE: i32 = 10013;
 pub const ARCHWAY_FERNANDO_DEVICE_INSTANCE_ID: i32 = 69;
 pub const FERNANDO_VOICE_PREF_ID: i32 = 10813;
+/// `ATgPawn::GetPowerPool()` reads `r_CurrentPropValues[2]` (`Pawn + 0x818`);
+/// `ATgPawn::GetMaxPowerPool()` reads `r_CurrentPropValues[1]` (`100.0`).
+pub const PROP_IDX_POWER_POOL: u8 = 2;
 pub const FERNANDO_CURRENT_PROP_VALUES: &[(u8, f32)] = &[
     (0, 2000.0),
     (1, 100.0),
@@ -3729,6 +3732,7 @@ impl ReplicationSession {
         pawn_cache: &ClassNetCacheView,
         pawn: &PawnActor,
         pawn_id: i32,
+        power_pool: f32,
         items: &mut Vec<ReplicatedItem>,
     ) -> Result<()> {
         items.push(prop_item(
@@ -3817,11 +3821,16 @@ impl ReplicationSession {
         )?);
 
         for &(idx, val) in FERNANDO_CURRENT_PROP_VALUES {
+            let effective_val = if idx == PROP_IDX_POWER_POOL {
+                power_pool
+            } else {
+                val
+            };
             items.push(prop_item(
                 pawn_cache,
                 "r_CurrentPropValues",
                 idx,
-                NetValue::Float(val),
+                NetValue::Float(effective_val),
             )?);
         }
 
@@ -3905,7 +3914,13 @@ impl ReplicationSession {
         let pawn_cache = &schemas.pawn_fernando;
         let pawn = &self.archway_pawn;
         let mut items = Vec::with_capacity(40);
-        Self::push_fernando_common_props(pawn_cache, pawn, ARCHWAY_FERNANDO_PAWN_ID, &mut items)?;
+        Self::push_fernando_common_props(
+            pawn_cache,
+            pawn,
+            ARCHWAY_FERNANDO_PAWN_ID,
+            28.0,
+            &mut items,
+        )?;
 
         let bunch_data = ActorBunch {
             open_header: Some(ActorOpenHeader {
@@ -3965,7 +3980,13 @@ impl ReplicationSession {
             0,
             NetValue::Object(ObjectRef::DynamicChannel(PLAYER_CONTROLLER_CHANNEL_INDEX)),
         )?);
-        Self::push_fernando_common_props(pawn_cache, pawn, PLAYER_FERNANDO_PAWN_ID, &mut items)?;
+        Self::push_fernando_common_props(
+            pawn_cache,
+            pawn,
+            PLAYER_FERNANDO_PAWN_ID,
+            self.ultimate_charge as f32,
+            &mut items,
+        )?;
         self.is_in_item_shop =
             is_in_shooting_range_item_shop([pawn.location.x, pawn.location.y, pawn.location.z]);
         items.push(prop_item(
@@ -5316,6 +5337,7 @@ impl ReplicationSession {
                 }
                 if self.ultimate_charge != old_ult {
                     replies.push(self.encode_local_pri_ult_charge_bunch(schemas)?);
+                    replies.push(self.encode_local_pawn_power_pool_bunch(schemas)?);
                 }
             }
         }
@@ -5350,6 +5372,30 @@ impl ReplicationSession {
                         NetValue::Bool(self.ultimate_charge >= self.required_ultimate_charge),
                     )?,
                 ],
+            },
+        )
+        .map_err(Into::into)
+    }
+
+    fn encode_local_pawn_power_pool_bunch(
+        &mut self,
+        schemas: &ActorReplicationSchemas,
+    ) -> Result<Bunch> {
+        let pawn_cache = &schemas.pawn_fernando;
+        let seq = self.next_playable_pawn_seq();
+        ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            seq,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![prop_item(
+                    pawn_cache,
+                    "r_CurrentPropValues",
+                    PROP_IDX_POWER_POOL,
+                    NetValue::Float(self.ultimate_charge as f32),
+                )?],
             },
         )
         .map_err(Into::into)
@@ -5472,6 +5518,7 @@ impl ReplicationSession {
                     }
                     if self.ultimate_charge != old_ult {
                         replies.push(self.encode_local_pri_ult_charge_bunch(schemas)?);
+                        replies.push(self.encode_local_pawn_power_pool_bunch(schemas)?);
                     }
                 }
             }
@@ -6002,6 +6049,12 @@ impl ReplicationSession {
                         NetValue::Enum(RDS_FIRING),
                     )?,
                     prop_item(pawn_cache, "r_bIsCCImmune", 0, NetValue::Bool(true))?,
+                    prop_item(
+                        pawn_cache,
+                        "r_CurrentPropValues",
+                        PROP_IDX_POWER_POOL,
+                        NetValue::Float(0.0),
+                    )?,
                 ],
             },
         )?;
@@ -8064,6 +8117,7 @@ mod tests {
         verify_item_shop_and_gri_ult_flags(&schemas);
         verify_flight041j_gri_and_flame_lance_burn(&schemas);
         verify_flight041k_gri_and_shield_effect(&schemas);
+        verify_flight041l_power_pool_sync(&schemas);
     }
 
     #[test]
@@ -8888,8 +8942,9 @@ mod tests {
         assert_eq!(session.ultimate_charge, 0);
         let pass1 = session.tick_combat(exp + 2.0, schemas).unwrap();
         assert_eq!(session.ultimate_charge, 1);
-        assert_eq!(pass1.len(), 1);
+        assert_eq!(pass1.len(), 2);
         assert_eq!(pass1[0].header.ch_index, PRI_CHANNEL_INDEX);
+        assert_eq!(pass1[1].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
         let pass1_dec =
             ActorBunchCodec::decode_bunch(&pass1[0], &schemas.rep_info_player, None).unwrap();
         assert!(pass1_dec.items.iter().any(|it| matches!(
@@ -8904,8 +8959,9 @@ mod tests {
             .unwrap();
         assert_eq!(session.ultimate_charge, 5);
         assert!((session.ult_damage_accum - 50.0).abs() < 1e-3);
-        assert_eq!(dmg_res.len(), 3);
+        assert_eq!(dmg_res.len(), 4);
         assert_eq!(dmg_res[2].header.ch_index, PRI_CHANNEL_INDEX);
+        assert_eq!(dmg_res[3].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
         let dmg_ult_dec =
             ActorBunchCodec::decode_bunch(&dmg_res[2], &schemas.rep_info_player, None).unwrap();
         assert!(dmg_ult_dec.items.iter().any(|it| matches!(
@@ -8918,7 +8974,7 @@ mod tests {
             .apply_archway_combat_damage(schemas, 50.0, DEVICE_FERNANDO_FLAME_LANCE)
             .unwrap();
         assert_eq!(session.ultimate_charge, 6);
-        assert_eq!(dmg_res2.len(), 3);
+        assert_eq!(dmg_res2.len(), 4);
 
         // 3. RMB Shield activation (ch=55 ServerStartFire)
         let sh_open = session
@@ -10307,6 +10363,141 @@ mod tests {
         )));
     }
 
+    fn verify_flight041l_power_pool_sync(schemas: &ActorReplicationSchemas) {
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        let open_bunches = session.open_real_actor_channels(schemas).unwrap();
+
+        // 1. Playable ch=5 open bunch has r_CurrentPropValues[2] == 100.0; archway ch=4 has 28.0
+        let ch5_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == PLAYABLE_PAWN_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=5 open bunch");
+        let (_, pawn_layout) = schemas.for_channel(PLAYABLE_PAWN_CHANNEL_INDEX).unwrap();
+        let dec_ch5 =
+            ActorBunchCodec::decode_bunch(ch5_open, &schemas.pawn_fernando, Some(pawn_layout))
+                .unwrap();
+        assert!(dec_ch5.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                array_index: 2,
+                value: NetValue::Float(v),
+                ..
+            } if name == "r_CurrentPropValues" && (*v - 100.0).abs() < 1e-3
+        )));
+
+        let ch4_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == PLAYER_PAWN_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=4 open bunch");
+        let dec_ch4 =
+            ActorBunchCodec::decode_bunch(ch4_open, &schemas.pawn_fernando, Some(pawn_layout))
+                .unwrap();
+        assert!(dec_ch4.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                array_index: 2,
+                value: NetValue::Float(v),
+                ..
+            } if name == "r_CurrentPropValues" && (*v - 28.0).abs() < 1e-3
+        )));
+
+        // 2. Immortal start (ch=49) sets ch=5 r_CurrentPropValues[2] == 0.0 alongside ch=80 r_nUltimateCharge == 0
+        let imm_start = session
+            .process_inbound_actor_bunch(
+                49,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_immortal,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(imm_start.len(), 2);
+        let dec_imm_ch5 =
+            ActorBunchCodec::decode_bunch(&imm_start[0], &schemas.pawn_fernando, None).unwrap();
+        assert!(dec_imm_ch5.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                array_index: 2,
+                value: NetValue::Float(v),
+                ..
+            } if name == "r_CurrentPropValues" && v.abs() < 1e-3
+        )));
+        let dec_imm_ch80 =
+            ActorBunchCodec::decode_bunch(&imm_start[1], &schemas.rep_info_player, None).unwrap();
+        assert!(dec_imm_ch80.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(0), .. }
+                if name == "r_nUltimateCharge"
+        )));
+
+        // Expire Immortal
+        let exp = session.immortal_expires_at_secs.unwrap();
+        let _ = session.tick_combat(exp, schemas).unwrap();
+
+        // 3. Damage ult gain updates ch=5 r_CurrentPropValues[2] == 3.0 alongside ch=80 r_nUltimateCharge == 3
+        let dmg_bunches = session
+            .apply_archway_combat_damage(schemas, 300.0, DEVICE_FERNANDO_FLAME_LANCE)
+            .unwrap();
+        assert_eq!(session.ultimate_charge, 3);
+        let dec_dmg_ch5 = ActorBunchCodec::decode_bunch(
+            dmg_bunches
+                .iter()
+                .find(|b| b.header.ch_index == PLAYABLE_PAWN_CHANNEL_INDEX)
+                .unwrap(),
+            &schemas.pawn_fernando,
+            None,
+        )
+        .unwrap();
+        assert!(dec_dmg_ch5.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                array_index: 2,
+                value: NetValue::Float(v),
+                ..
+            } if name == "r_CurrentPropValues" && (*v - 3.0).abs() < 1e-3
+        )));
+
+        // 4. Passive tick_combat ult gain reaches 100.0 on ch=5 r_CurrentPropValues[2] alongside ch=80
+        let full_tick = session.tick_combat(exp + 194.5, schemas).unwrap();
+        assert_eq!(session.ultimate_charge, 100);
+        let dec_full_ch5 = ActorBunchCodec::decode_bunch(
+            full_tick
+                .iter()
+                .find(|b| b.header.ch_index == PLAYABLE_PAWN_CHANNEL_INDEX)
+                .unwrap(),
+            &schemas.pawn_fernando,
+            None,
+        )
+        .unwrap();
+        assert!(dec_full_ch5.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                array_index: 2,
+                value: NetValue::Float(v),
+                ..
+            } if name == "r_CurrentPropValues" && (*v - 100.0).abs() < 1e-3
+        )));
+    }
+
+    #[test]
+    fn test_flight041l_power_pool_sync_hermetic() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        verify_flight041l_power_pool_sync(&schemas);
+    }
+
     #[test]
     fn test_flight041k_gri_and_shield_effect_hermetic() {
         let schemas = ActorReplicationSchemas::hermetic();
@@ -10317,7 +10508,6 @@ mod tests {
     fn test_flight041j_gri_and_flame_lance_burn_hermetic() {
         let schemas = ActorReplicationSchemas::hermetic();
         verify_flight041j_gri_and_flame_lance_burn(&schemas);
-        verify_flight041k_gri_and_shield_effect(&schemas);
     }
 
     #[test]
