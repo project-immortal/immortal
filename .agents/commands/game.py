@@ -68,6 +68,7 @@ def main():
                     server_log.parent.mkdir(parents=True, exist_ok=True)
                     senv = os.environ.copy()
                     senv["RUST_LOG"] = "info,immortal_net=debug,immortal_server=debug"
+                    senv["IMMORTAL_SKIP_MATCH_INVITE"] = "1"
                     with open(server_log, "a") as slog:
                         subprocess.Popen(
                             [str(server_bin)],

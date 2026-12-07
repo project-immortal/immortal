@@ -34,6 +34,7 @@ pub struct AuthGatewayConfig {
     pub post_login_invite_delay_ms: u64,
     pub post_login_accept_delay_ms: u64,
     pub post_login_launch_delay_ms: u64,
+    pub skip_match_invite: bool,
 }
 
 impl Default for AuthGatewayConfig {
@@ -51,6 +52,7 @@ impl Default for AuthGatewayConfig {
             post_login_invite_delay_ms: 100,
             post_login_accept_delay_ms: 4000,
             post_login_launch_delay_ms: 3000,
+            skip_match_invite: false,
         }
     }
 }
@@ -346,131 +348,133 @@ async fn handle_connection(
                         .await;
                     }
 
-                    // Emit Shooting Range transition: QUEUE_DEFINITION (queue 434, map_id 1615)
-                    // -> QUEUE_STATUS (queue 434, state 2 MQ_QUEUED)
-                    // -> MATCH_STATUS queued (queue 434, match 0, queue_state 2 MQ_QUEUED)
-                    // -> QUEUE_STATUS (queue 434, state 3 MQ_INVITED)
-                    // -> MATCH_STATUS invited (queue 0, match 878850364, queue_state 3 MQ_INVITED)
-                    // -> MATCH_INVITATION (queue 434, match 878850364, timeout 30s, Table 1619 account_id)
-                    // -> QUEUE_STATUS (queue 434, state 4 MQ_ACCEPTED)
-                    // -> MATCH_STATUS state 8 with members table (queue 0, match 878850364, queue_state 4 MQ_ACCEPTED)
-                    // -> Champion Roster
-                    // -> QUEUE_DEFINITION (queue 434, map_id 1615)
-                    // -> QUEUE_STATUS (queue 434, state 7 MQ_LAUNCHING)
-                    // -> MATCH_STATUS state 10 with members table (queue 434, match 878850364, queue_state 7 MQ_LAUNCHING)
-                    // -> Map Transition
-                    let queue_def_frame =
-                        create_mcts_queue_definition_frame(434, MAP_GAME_ID_SHOOTING_RANGE, 7);
-                    if tx.send(queue_def_frame).await.is_err() {
-                        return;
-                    }
-                    info!(
-                        "Dispatched MCTS queue catalog definition (queue_id 434, map_id {}) prior to queue status for {}",
-                        MAP_GAME_ID_SHOOTING_RANGE, peer_addr
-                    );
+                    if !cfg.skip_match_invite {
+                        // Emit Shooting Range transition: QUEUE_DEFINITION (queue 434, map_id 1615)
+                        // -> QUEUE_STATUS (queue 434, state 2 MQ_QUEUED)
+                        // -> MATCH_STATUS queued (queue 434, match 0, queue_state 2 MQ_QUEUED)
+                        // -> QUEUE_STATUS (queue 434, state 3 MQ_INVITED)
+                        // -> MATCH_STATUS invited (queue 0, match 878850364, queue_state 3 MQ_INVITED)
+                        // -> MATCH_INVITATION (queue 434, match 878850364, timeout 30s, Table 1619 account_id)
+                        // -> QUEUE_STATUS (queue 434, state 4 MQ_ACCEPTED)
+                        // -> MATCH_STATUS state 8 with members table (queue 0, match 878850364, queue_state 4 MQ_ACCEPTED)
+                        // -> Champion Roster
+                        // -> QUEUE_DEFINITION (queue 434, map_id 1615)
+                        // -> QUEUE_STATUS (queue 434, state 7 MQ_LAUNCHING)
+                        // -> MATCH_STATUS state 10 with members table (queue 434, match 878850364, queue_state 7 MQ_LAUNCHING)
+                        // -> Map Transition
+                        let queue_def_frame =
+                            create_mcts_queue_definition_frame(434, MAP_GAME_ID_SHOOTING_RANGE, 7);
+                        if tx.send(queue_def_frame).await.is_err() {
+                            return;
+                        }
+                        info!(
+                            "Dispatched MCTS queue catalog definition (queue_id 434, map_id {}) prior to queue status for {}",
+                            MAP_GAME_ID_SHOOTING_RANGE, peer_addr
+                        );
 
-                    let queue_status_frame = create_mcts_queue_status_frame(434, 2, 0);
-                    if tx.send(queue_status_frame).await.is_err() {
-                        return;
-                    }
-                    info!(
-                        "Dispatched MCTS QUEUE_STATUS (queue_id 434, state 2) for {}",
-                        peer_addr
-                    );
+                        let queue_status_frame = create_mcts_queue_status_frame(434, 2, 0);
+                        if tx.send(queue_status_frame).await.is_err() {
+                            return;
+                        }
+                        info!(
+                            "Dispatched MCTS QUEUE_STATUS (queue_id 434, state 2) for {}",
+                            peer_addr
+                        );
 
-                    tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+                        tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
 
-                    let match_status_queued = create_mcts_match_status_frame(434, 0, 0, 0, 0, 2);
-                    if tx.send(match_status_queued).await.is_err() {
-                        return;
-                    }
+                        let match_status_queued = create_mcts_match_status_frame(434, 0, 0, 0, 0, 2);
+                        if tx.send(match_status_queued).await.is_err() {
+                            return;
+                        }
 
-                    if cfg.post_login_invite_delay_ms > 0 {
-                        tokio::time::sleep(tokio::time::Duration::from_millis(
-                            cfg.post_login_invite_delay_ms,
-                        ))
-                        .await;
-                    }
+                        if cfg.post_login_invite_delay_ms > 0 {
+                            tokio::time::sleep(tokio::time::Duration::from_millis(
+                                cfg.post_login_invite_delay_ms,
+                            ))
+                            .await;
+                        }
 
-                    let queue_status_invited = create_mcts_queue_status_frame(434, 3, 0);
-                    if tx.send(queue_status_invited).await.is_err() {
-                        return;
-                    }
+                        let queue_status_invited = create_mcts_queue_status_frame(434, 3, 0);
+                        if tx.send(queue_status_invited).await.is_err() {
+                            return;
+                        }
 
-                    let match_status_invited =
-                        create_mcts_match_status_frame(0, 878850364, 0, 30, 0, 3);
-                    if tx.send(match_status_invited).await.is_err() {
-                        return;
-                    }
+                        let match_status_invited =
+                            create_mcts_match_status_frame(0, 878850364, 0, 30, 0, 3);
+                        if tx.send(match_status_invited).await.is_err() {
+                            return;
+                        }
 
-                    let match_invite_frame = create_mcts_match_invitation_frame(
-                        434,
-                        878850364,
-                        30,
-                        cfg.account_id as u32,
-                    );
-                    if tx.send(match_invite_frame).await.is_err() {
-                        return;
-                    }
+                        let match_invite_frame = create_mcts_match_invitation_frame(
+                            434,
+                            878850364,
+                            30,
+                            cfg.account_id as u32,
+                        );
+                        if tx.send(match_invite_frame).await.is_err() {
+                            return;
+                        }
 
-                    // Cadence: allow client thread time to process OnMatchInvite and auto-accept,
-                    // transitioning internal m_QueueState from 3 (MQ_INVITED) to 4 (MQ_ACCEPTED).
-                    if cfg.post_login_accept_delay_ms > 0 {
-                        tokio::time::sleep(tokio::time::Duration::from_millis(
-                            cfg.post_login_accept_delay_ms,
-                        ))
-                        .await;
-                    }
+                        // Cadence: allow client thread time to process OnMatchInvite and auto-accept,
+                        // transitioning internal m_QueueState from 3 (MQ_INVITED) to 4 (MQ_ACCEPTED).
+                        if cfg.post_login_accept_delay_ms > 0 {
+                            tokio::time::sleep(tokio::time::Duration::from_millis(
+                                cfg.post_login_accept_delay_ms,
+                            ))
+                            .await;
+                        }
 
-                    let queue_status_accepted = create_mcts_queue_status_frame(434, 4, 0);
-                    if tx.send(queue_status_accepted).await.is_err() {
-                        return;
-                    }
+                        let queue_status_accepted = create_mcts_queue_status_frame(434, 4, 0);
+                        if tx.send(queue_status_accepted).await.is_err() {
+                            return;
+                        }
 
-                    // In authentic retail Paladins trace (pcaps/live_paladins_launch.log line 1084 & 1090),
-                    // QueueId is 0 in both frames.
-                    // launch_seconds is set to 30 in state 8 so that transitioning
-                    // to launch_seconds 0 in state 10 forces FUN_1414f84f0 to detect a LaunchTime change (30 -> 0),
-                    // run the tick handler, and fire AUTOPICK (FUN_1414d9350).
-                    //
-                    // PlayerLobbyState is set to 0 during state 8 so that transitioning to
-                    // PlayerLobbyState 5 in state 10 satisfies the launch gate condition
-                    // (PlayerLobbyState_OLD < 1 && PlayerLobbyState_NEW > 0 && MatchLobbyState != 1),
-                    // firing event 0x3af7.
-                    let match_status_8 = create_mcts_match_status_with_members_frame(
-                        0,
-                        878850364,
-                        8,
-                        30,
-                        0,
-                        4,
-                        cfg.account_id,
-                        BOT_ID_VIKTOR,
-                    );
-                    if tx.send(match_status_8).await.is_err() {
-                        return;
-                    }
+                        // In authentic retail Paladins trace (pcaps/live_paladins_launch.log line 1084 & 1090),
+                        // QueueId is 0 in both frames.
+                        // launch_seconds is set to 30 in state 8 so that transitioning
+                        // to launch_seconds 0 in state 10 forces FUN_1414f84f0 to detect a LaunchTime change (30 -> 0),
+                        // run the tick handler, and fire AUTOPICK (FUN_1414d9350).
+                        //
+                        // PlayerLobbyState is set to 0 during state 8 so that transitioning to
+                        // PlayerLobbyState 5 in state 10 satisfies the launch gate condition
+                        // (PlayerLobbyState_OLD < 1 && PlayerLobbyState_NEW > 0 && MatchLobbyState != 1),
+                        // firing event 0x3af7.
+                        let match_status_8 = create_mcts_match_status_with_members_frame(
+                            0,
+                            878850364,
+                            8,
+                            30,
+                            0,
+                            4,
+                            cfg.account_id,
+                            BOT_ID_VIKTOR,
+                        );
+                        if tx.send(match_status_8).await.is_err() {
+                            return;
+                        }
 
-                    let champion_roster_frame = create_mcts_champion_roster_frame(&[
-                        1026,
-                        1024,
-                        1025,
-                        1027,
-                        BOT_ID_FERNANDO,
-                        BOT_ID_VIKTOR,
-                        2205,
-                        2404,
-                        2512,
-                    ]);
-                    if tx.send(champion_roster_frame).await.is_err() {
-                        return;
-                    }
+                        let champion_roster_frame = create_mcts_champion_roster_frame(&[
+                            1026,
+                            1024,
+                            1025,
+                            1027,
+                            BOT_ID_FERNANDO,
+                            BOT_ID_VIKTOR,
+                            2205,
+                            2404,
+                            2512,
+                        ]);
+                        if tx.send(champion_roster_frame).await.is_err() {
+                            return;
+                        }
 
-                    if cfg.post_login_launch_delay_ms > 0 {
-                        tokio::time::sleep(tokio::time::Duration::from_millis(
-                            cfg.post_login_launch_delay_ms,
-                        ))
-                        .await;
+                        if cfg.post_login_launch_delay_ms > 0 {
+                            tokio::time::sleep(tokio::time::Duration::from_millis(
+                                cfg.post_login_launch_delay_ms,
+                            ))
+                            .await;
+                        }
                     }
 
                     // Ground truth from cleanroom decompiler analysis (RCA MISSION-2026-IMMORTAL-RCA-QUEUE-STATE-001):
@@ -763,5 +767,94 @@ mod tests {
         assert_eq!(config.post_login_invite_delay_ms, 100);
         assert_eq!(config.post_login_accept_delay_ms, 4000);
         assert_eq!(config.post_login_launch_delay_ms, 3000);
+        assert!(!config.skip_match_invite);
+    }
+
+    #[tokio::test]
+    async fn test_auth_gateway_skip_match_invite_direct_launch() {
+        let config = AuthGatewayConfig {
+            bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            post_login_settle_delay_ms: 10,
+            post_login_invite_delay_ms: 10,
+            post_login_accept_delay_ms: 10,
+            post_login_launch_delay_ms: 10,
+            skip_match_invite: true,
+            ..Default::default()
+        };
+        let gateway = AuthGateway::bind_with_config(config).await.unwrap();
+        let addr = gateway.local_addr().unwrap();
+        let handle = gateway.spawn().unwrap();
+
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+
+        // Step 1: Client Auth Request / Hello (405 bytes, flags 0x0000)
+        let mut hello = Vec::with_capacity(4 + MCTS_CLIENT_AUTH_REQUEST_LEN as usize);
+        hello.extend_from_slice(&MCTS_CLIENT_AUTH_REQUEST_LEN.to_le_bytes());
+        hello.extend_from_slice(&MCTS_CLIENT_AUTH_REQUEST_FLAGS.to_le_bytes());
+        hello.resize(4 + MCTS_CLIENT_AUTH_REQUEST_LEN as usize, 0);
+        stream.write_all(&hello).await.unwrap();
+
+        // Read Hello Response (24 bytes)
+        let mut hello_resp = [0u8; 24];
+        stream.read_exact(&mut hello_resp).await.unwrap();
+
+        // Step 2: Client SendLogin (1117 bytes, flags 0x0000)
+        let mut login = Vec::with_capacity(4 + MCTS_CLIENT_CRYPTO_TICKET_LEN as usize);
+        login.extend_from_slice(&MCTS_CLIENT_CRYPTO_TICKET_LEN.to_le_bytes());
+        login.extend_from_slice(&MCTS_CLIENT_CRYPTO_TICKET_FLAGS.to_le_bytes());
+        login.resize(4 + MCTS_CLIENT_CRYPTO_TICKET_LEN as usize, 0);
+        stream.write_all(&login).await.unwrap();
+
+        // Step 3: Post-login trigger frame (4 bytes, flags 0x0000)
+        let mut post_login = Vec::with_capacity(8);
+        post_login.extend_from_slice(&4u16.to_le_bytes());
+        post_login.extend_from_slice(&0u16.to_le_bytes());
+        post_login.extend_from_slice(&[0u8; 4]);
+        stream.write_all(&post_login).await.unwrap();
+
+        let mut received = Vec::new();
+        let mut saw_change_map = false;
+        let read_res = tokio::time::timeout(tokio::time::Duration::from_secs(5), async {
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                received.extend_from_slice(&buf[..n]);
+                if received
+                    .windows(4)
+                    .any(|w| w == MCTS_FUNCTION_ID_CHANGE_MAP.to_le_bytes())
+                {
+                    saw_change_map = true;
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(read_res.is_ok(), "timed out waiting for ChangeMap");
+        assert!(saw_change_map, "expected ChangeMap frame");
+
+        assert!(
+            !received
+                .windows(4)
+                .any(|w| w == MCTS_FUNCTION_ID_MATCH_INVITATION.to_le_bytes()),
+            "skip_match_invite=true must NOT emit OnMatchInvite"
+        );
+        assert!(
+            received
+                .windows(4)
+                .any(|w| w == MCTS_FUNCTION_ID_MATCH_STATUS.to_le_bytes()),
+            "expected MatchStatus 10 (QueueState=7) frame"
+        );
+        assert!(
+            received
+                .windows(4)
+                .any(|w| w == MCTS_FUNCTION_ID_MAP_INSTANCE_ASSIGNED.to_le_bytes()),
+            "expected MapInstanceAssigned frame"
+        );
+
+        drop(stream);
+        handle.shutdown().await.unwrap();
     }
 }

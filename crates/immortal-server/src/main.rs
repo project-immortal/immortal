@@ -22,8 +22,16 @@ async fn main() -> Result<()> {
     info!("🎯 Target Paladins Game Version: {}", TARGET_GAME_VERSION);
 
     // 1. Initialize MCTS TCP Auth Gateway (port 9000)
+    let skip_match_invite = matches!(
+        std::env::var("IMMORTAL_SKIP_MATCH_INVITE").as_deref(),
+        Ok("1" | "true" | "TRUE")
+    );
+    if skip_match_invite {
+        info!("🎯 Direct Shooting Range skip-invite mode enabled (IMMORTAL_SKIP_MATCH_INVITE)");
+    }
     let auth_config = AuthGatewayConfig {
         bind_addr: SocketAddr::from(([127, 0, 0, 1], DEFAULT_AUTH_PORT)),
+        skip_match_invite,
         ..Default::default()
     };
     let auth_gateway = AuthGateway::bind_with_config(auth_config).await?;

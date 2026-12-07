@@ -105,6 +105,11 @@ pub const REP_INFO_TASK_FORCE_CLASS: &str = "TgRepInfo_TaskForce";
 pub const REP_INFO_EFFECT_MANAGER_CLASS: &str = "TgEffectManager";
 pub const INVENTORY_MANAGER_PLAYER_CLASS: &str = "TgInventoryManager_Player";
 pub const DEVICE_FERNANDO_INHAND_CLASS: &str = "TgDevice_FernandoInhand";
+pub const DEVICE_FERNANDO_IMMORTAL_CLASS: &str = "TgDevice_FernandoImmortal";
+pub const DEVICE_CHARGE_FERNANDO_CLASS: &str = "TgDevice_ChargeFernando";
+pub const DEVICE_EMOTE_CLASS: &str = "TgDevice_Emote";
+pub const DEVICE_SPRAY_CLASS: &str = "TgDevice_Spray";
+pub const DEVICE_MOUNT_CLASS: &str = "TgDevice_Mount";
 pub const DEPLOY_SHIELD_FERNANDO_CLASS: &str = "TgDeploy_ShieldFernando";
 pub const REP_INFO_DEPLOYABLE_CLASS: &str = "TgRepInfo_Deployable";
 
@@ -505,6 +510,11 @@ pub struct ActorReplicationSchemas {
     pub effect_manager: ClassNetCacheView,
     pub inventory_manager: ClassNetCacheView,
     pub device_fernando_inhand: ClassNetCacheView,
+    pub device_fernando_immortal: ClassNetCacheView,
+    pub device_charge_fernando: ClassNetCacheView,
+    pub device_emote: ClassNetCacheView,
+    pub device_spray: ClassNetCacheView,
+    pub device_mount: ClassNetCacheView,
     pub deploy_shield_fernando: ClassNetCacheView,
     pub rep_info_deployable: ClassNetCacheView,
     pub from_real_upk: bool,
@@ -555,6 +565,13 @@ impl ActorReplicationSchemas {
             class_net_cache_to_view(&mut registry, INVENTORY_MANAGER_PLAYER_CLASS)?;
         let device_fernando_inhand =
             class_net_cache_to_view(&mut registry, DEVICE_FERNANDO_INHAND_CLASS)?;
+        let device_fernando_immortal =
+            class_net_cache_to_view(&mut registry, DEVICE_FERNANDO_IMMORTAL_CLASS)?;
+        let device_charge_fernando =
+            class_net_cache_to_view(&mut registry, DEVICE_CHARGE_FERNANDO_CLASS)?;
+        let device_emote = class_net_cache_to_view(&mut registry, DEVICE_EMOTE_CLASS)?;
+        let device_spray = class_net_cache_to_view(&mut registry, DEVICE_SPRAY_CLASS)?;
+        let device_mount = class_net_cache_to_view(&mut registry, DEVICE_MOUNT_CLASS)?;
         let deploy_shield_fernando =
             class_net_cache_to_view(&mut registry, DEPLOY_SHIELD_FERNANDO_CLASS)?;
         let rep_info_deployable =
@@ -574,6 +591,11 @@ impl ActorReplicationSchemas {
             effect_manager,
             inventory_manager,
             device_fernando_inhand,
+            device_fernando_immortal,
+            device_charge_fernando,
+            device_emote,
+            device_spray,
+            device_mount,
             deploy_shield_fernando,
             rep_info_deployable,
             from_real_upk: true,
@@ -697,6 +719,14 @@ impl ActorReplicationSchemas {
                 .expect("TgGame TgGame_Paladins class index in range"),
         };
 
+        let device_fernando_inhand = hermetic_device_fernando_inhand_view();
+        let hermetic_device_subclass = |class_name: &str, max_index: u32| {
+            let mut v = device_fernando_inhand.clone();
+            v.class_name = class_name.to_string();
+            v.max_index = max_index;
+            v
+        };
+
         Self {
             manifest,
             archetypes,
@@ -707,10 +737,31 @@ impl ActorReplicationSchemas {
             rep_info_task_force: hermetic_rep_info_task_force_view(),
             effect_manager: hermetic_effect_manager_view(),
             inventory_manager: hermetic_inventory_manager_view(),
-            device_fernando_inhand: hermetic_device_fernando_inhand_view(),
+            device_fernando_immortal: hermetic_device_subclass(DEVICE_FERNANDO_IMMORTAL_CLASS, 89),
+            device_charge_fernando: hermetic_device_subclass(DEVICE_CHARGE_FERNANDO_CLASS, 89),
+            device_emote: hermetic_device_subclass(DEVICE_EMOTE_CLASS, 89),
+            device_spray: hermetic_device_subclass(DEVICE_SPRAY_CLASS, 90),
+            device_mount: hermetic_device_subclass(DEVICE_MOUNT_CLASS, 90),
+            device_fernando_inhand,
             deploy_shield_fernando: hermetic_deploy_shield_fernando_view(),
             rep_info_deployable: hermetic_rep_info_deployable_view(),
             from_real_upk: false,
+        }
+    }
+
+    /// Returns the `ClassNetCacheView` for a given `DeviceArchetypeKind`.
+    pub fn for_device_archetype(&self, archetype: DeviceArchetypeKind) -> &ClassNetCacheView {
+        match archetype {
+            DeviceArchetypeKind::FernandoImmortal => &self.device_fernando_immortal,
+            DeviceArchetypeKind::ChargeFernando => &self.device_charge_fernando,
+            DeviceArchetypeKind::Emote => &self.device_emote,
+            DeviceArchetypeKind::Spray => &self.device_spray,
+            DeviceArchetypeKind::Mount => &self.device_mount,
+            DeviceArchetypeKind::FernandoInhand
+            | DeviceArchetypeKind::Fireball
+            | DeviceArchetypeKind::AutoHealing2
+            | DeviceArchetypeKind::TgDevice
+            | DeviceArchetypeKind::ShieldFernando => &self.device_fernando_inhand,
         }
     }
 
@@ -725,6 +776,11 @@ impl ActorReplicationSchemas {
             REP_INFO_EFFECT_MANAGER_CLASS => Some(&self.effect_manager),
             INVENTORY_MANAGER_PLAYER_CLASS => Some(&self.inventory_manager),
             DEVICE_FERNANDO_INHAND_CLASS => Some(&self.device_fernando_inhand),
+            DEVICE_FERNANDO_IMMORTAL_CLASS => Some(&self.device_fernando_immortal),
+            DEVICE_CHARGE_FERNANDO_CLASS => Some(&self.device_charge_fernando),
+            DEVICE_EMOTE_CLASS => Some(&self.device_emote),
+            DEVICE_SPRAY_CLASS => Some(&self.device_spray),
+            DEVICE_MOUNT_CLASS => Some(&self.device_mount),
             DEPLOY_SHIELD_FERNANDO_CLASS => Some(&self.deploy_shield_fernando),
             REP_INFO_DEPLOYABLE_CLASS => Some(&self.rep_info_deployable),
             _ => None,
@@ -755,7 +811,8 @@ impl ActorReplicationSchemas {
             }
             INVENTORY_MANAGER_CHANNEL_INDEX => Some((&self.inventory_manager, non_pc_layout)),
             ch if is_fernando_device_channel(ch) => {
-                Some((&self.device_fernando_inhand, non_pc_layout))
+                let spec = fernando_device_spec_for_channel(ch)?;
+                Some((self.for_device_archetype(spec.archetype), non_pc_layout))
             }
             TASK_FORCE_CHANNEL_INDEX | ENEMY_TASK_FORCE_CHANNEL_INDEX => {
                 Some((&self.rep_info_task_force, non_pc_layout))
@@ -4341,7 +4398,7 @@ impl ReplicationSession {
         schemas: &ActorReplicationSchemas,
         spec: &FernandoDeviceSpec,
     ) -> Result<Bunch> {
-        let dev_cache = &schemas.device_fernando_inhand;
+        let dev_cache = schemas.for_device_archetype(spec.archetype);
         let archetype_ref = schemas.archetypes.device_archetype(spec.archetype);
         let mut items = vec![
             prop_item(dev_cache, "bNetOwner", 0, NetValue::Bool(true))?,
@@ -5362,7 +5419,9 @@ impl ReplicationSession {
         schemas: &ActorReplicationSchemas,
         cooldown_secs: f32,
     ) -> Result<Bunch> {
-        let dev_cache = &schemas.device_fernando_inhand;
+        let dev_cache = fernando_device_spec_for_channel(ch_index)
+            .map(|s| schemas.for_device_archetype(s.archetype))
+            .unwrap_or(&schemas.device_fernando_inhand);
         let seq = self.next_device_seq(ch_index);
         ActorBunchCodec::encode_to_bunch(
             ch_index,
@@ -5885,7 +5944,9 @@ impl ReplicationSession {
         )?;
 
         // 4. Update ch=55: r_Deployable = DynCh(shield_ch)
-        let dev_cache = &schemas.device_fernando_inhand;
+        let dev_cache = fernando_device_spec_for_channel(ch_index)
+            .map(|s| schemas.for_device_archetype(s.archetype))
+            .unwrap_or(&schemas.device_fernando_inhand);
         let dev_seq = self.next_device_seq(ch_index);
         let ch55_update = ActorBunchCodec::encode_to_bunch(
             ch_index,
@@ -5945,7 +6006,9 @@ impl ReplicationSession {
         self.shield_barrier = None;
 
         // 1. Update ch=55: ClientStartCooldown(None, 0.5) + ClientInterrupt(false) + r_Deployable = DynCh(0)
-        let dev_cache = &schemas.device_fernando_inhand;
+        let dev_cache = fernando_device_spec_for_channel(ch_index)
+            .map(|s| schemas.for_device_archetype(s.archetype))
+            .unwrap_or(&schemas.device_fernando_inhand);
         let dev_seq = self.next_device_seq(ch_index);
         let ch55_update = ActorBunchCodec::encode_to_bunch(
             ch_index,
@@ -7295,6 +7358,11 @@ mod tests {
         assert_eq!(schemas.rep_info_task_force.max_index, 42);
         assert_eq!(schemas.inventory_manager.max_index, 29);
         assert_eq!(schemas.device_fernando_inhand.max_index, 88);
+        assert_eq!(schemas.device_fernando_immortal.max_index, 89);
+        assert_eq!(schemas.device_charge_fernando.max_index, 89);
+        assert_eq!(schemas.device_emote.max_index, 89);
+        assert_eq!(schemas.device_spray.max_index, 90);
+        assert_eq!(schemas.device_mount.max_index, 90);
         assert_eq!(schemas.deploy_shield_fernando.max_index, 46);
         assert_eq!(schemas.rep_info_deployable.max_index, 45);
         assert_eq!(
@@ -7442,6 +7510,7 @@ mod tests {
         assert_eq!(schemas.archetypes.tg_rep_info_deployable, tg_base + 54_174);
         verify_cap04_actor_channel_opens(&schemas);
         verify_flight041b_shield_and_immortal_with_schemas(&schemas);
+        verify_flight041c_device_subclass_schemas(&schemas);
     }
 
     #[test]
@@ -7510,7 +7579,7 @@ mod tests {
             assert!(b.header.flags.b_open);
             let decoded = ActorBunchCodec::decode_bunch(
                 b,
-                &schemas.device_fernando_inhand,
+                schemas.for_device_archetype(spec.archetype),
                 Some(ActorSpawnLayout {
                     has_location: true,
                     has_rotation: false,
@@ -8738,7 +8807,7 @@ mod tests {
                 .unwrap();
             let decoded = ActorBunchCodec::decode_bunch(
                 b,
-                &schemas.device_fernando_inhand,
+                schemas.for_device_archetype(spec.archetype),
                 Some(ActorSpawnLayout {
                     has_location: true,
                     has_rotation: false,
@@ -8822,5 +8891,142 @@ mod tests {
             .unwrap();
             assert_eq!(w.num_bits(), 5);
         }
+    }
+
+    fn verify_flight041c_device_subclass_schemas(schemas: &ActorReplicationSchemas) {
+        let expected = [
+            (DeviceArchetypeKind::TgDevice, 88),
+            (DeviceArchetypeKind::FernandoInhand, 88),
+            (DeviceArchetypeKind::Fireball, 88),
+            (DeviceArchetypeKind::AutoHealing2, 88),
+            (DeviceArchetypeKind::ShieldFernando, 88),
+            (DeviceArchetypeKind::FernandoImmortal, 89),
+            (DeviceArchetypeKind::ChargeFernando, 89),
+            (DeviceArchetypeKind::Emote, 89),
+            (DeviceArchetypeKind::Spray, 90),
+            (DeviceArchetypeKind::Mount, 90),
+        ];
+        for (kind, max_idx) in expected {
+            assert_eq!(
+                schemas.for_device_archetype(kind).max_index,
+                max_idx,
+                "unexpected max_index for {:?}",
+                kind
+            );
+        }
+
+        assert_eq!(
+            schemas
+                .for_class(DEVICE_FERNANDO_IMMORTAL_CLASS)
+                .unwrap()
+                .max_index,
+            89
+        );
+        assert_eq!(
+            schemas
+                .for_class(DEVICE_CHARGE_FERNANDO_CLASS)
+                .unwrap()
+                .max_index,
+            89
+        );
+        assert_eq!(schemas.for_class(DEVICE_EMOTE_CLASS).unwrap().max_index, 89);
+        assert_eq!(schemas.for_class(DEVICE_SPRAY_CLASS).unwrap().max_index, 90);
+        assert_eq!(schemas.for_class(DEVICE_MOUNT_CLASS).unwrap().max_index, 90);
+
+        let mut session = ReplicationSession::new();
+        let bunches = session.open_real_actor_channels(schemas).unwrap();
+        for spec in FERNANDO_DEVICE_SPECS {
+            let b = bunches
+                .iter()
+                .find(|b| b.header.ch_index == spec.ch_index)
+                .unwrap();
+            let cache = schemas.for_device_archetype(spec.archetype);
+            let decoded = ActorBunchCodec::decode_bunch(
+                b,
+                cache,
+                Some(ActorSpawnLayout {
+                    has_location: true,
+                    has_rotation: false,
+                    is_player_controller: false,
+                }),
+            )
+            .unwrap();
+            assert!(!decoded.items.is_empty());
+        }
+
+        let world = WorldCollisionScene::hermetic();
+        for (ch, expected_max_idx) in [(49u32, 89u32), (51u32, 89u32)] {
+            let (ch_cache, _) = schemas.for_channel(ch).unwrap();
+            assert_eq!(ch_cache.max_index, expected_max_idx);
+
+            let start_fire_params: Vec<RpcParamValue> = ch_cache
+                .fields()
+                .find(|f| f.name == "ServerStartFire")
+                .and_then(|f| match &f.kind {
+                    NetFieldKind::Rpc { params, .. } => Some(
+                        params
+                            .iter()
+                            .map(|p| {
+                                if matches!(p.prop_type, NetPropertyType::Bool) {
+                                    rpc_param(&p.name, Some(vec![NetValue::Bool(false)]))
+                                } else {
+                                    rpc_param(&p.name, None)
+                                }
+                            })
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .unwrap();
+            let inbound = ActorBunchCodec::encode_to_bunch(
+                ch,
+                1,
+                true,
+                ch_cache,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(ch_cache, "ServerStartFire", start_fire_params).unwrap()],
+                },
+            )
+            .unwrap();
+            let decoded_in = ActorBunchCodec::decode_bunch(&inbound, ch_cache, None).unwrap();
+            assert!(matches!(
+                decoded_in.items.first(),
+                Some(ReplicatedItem::Rpc { name, .. }) if name == "ServerStartFire"
+            ));
+
+            let replies = session
+                .process_inbound_actor_bunch(ch, &decoded_in, schemas, &world)
+                .unwrap();
+            if ch == 51 {
+                let cd_bunch = replies
+                    .iter()
+                    .find(|b| b.header.ch_index == 51)
+                    .expect("ch=51 ServerStartFire must emit ClientStartCooldown");
+                let decoded_cd =
+                    ActorBunchCodec::decode_bunch(cd_bunch, ch_cache, None).unwrap();
+                assert!(decoded_cd.items.iter().any(|it| matches!(
+                    it,
+                    ReplicatedItem::Rpc { name, .. } if name == "ClientStartCooldown"
+                )));
+            }
+        }
+
+        // Also explicitly verify ClientStartCooldown encoding on ch=49 under max_index=89
+        let cd49 = session
+            .encode_client_start_cooldown(49, schemas, 1.0)
+            .unwrap();
+        let (ch49_cache, _) = schemas.for_channel(49).unwrap();
+        let dec49 = ActorBunchCodec::decode_bunch(&cd49, ch49_cache, None).unwrap();
+        assert!(dec49.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Rpc { name, .. } if name == "ClientStartCooldown"
+        )));
+    }
+
+    #[test]
+    fn test_flight041c_tgdevice_subclass_max_index_hermetic() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        verify_flight041c_device_subclass_schemas(&schemas);
     }
 }
