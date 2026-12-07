@@ -368,14 +368,40 @@ impl GameServer {
                 && session.replication.playable_pawn_mode
             {
                 let now_secs = session.replication.current_server_timestamp();
-                let tick_bunches = match session.replication.tick_combat(now_secs, &self.schemas) {
-                    Ok(bunches) => bunches,
-                    Err(e) => {
-                        tracing::warn!("Error ticking combat session {}: {}", addr, e);
+                let mut tick_bunches =
+                    match session.replication.tick_combat(now_secs, &self.schemas) {
+                        Ok(bunches) => bunches,
+                        Err(e) => {
+                            tracing::warn!("Error ticking combat session {}: {}", addr, e);
+                            continue;
+                        }
+                    };
+                let ctrl_msgs = session.replication.take_pending_control_messages();
+                if !tick_bunches.is_empty() || !ctrl_msgs.is_empty() {
+                    let mut encode_failed = false;
+                    for msg in ctrl_msgs {
+                        match msg.try_encode_bits() {
+                            Ok((bytes, num_bits)) => {
+                                tick_bunches.push(Bunch::control_with_bits(
+                                    session.next_ctrl_seq(),
+                                    num_bits,
+                                    bytes,
+                                ));
+                            }
+                            Err(e) => {
+                                tracing::warn!(
+                                    "Error encoding combat tick control message for session {}: {}",
+                                    addr,
+                                    e
+                                );
+                                encode_failed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if encode_failed {
                         continue;
                     }
-                };
-                if !tick_bunches.is_empty() {
                     let packets = match pack_ue3_replies_opt_ack(session, None, tick_bunches) {
                         Ok(packets) => packets,
                         Err(e) => {
@@ -816,6 +842,7 @@ impl GameServer {
             let now_secs = staged_replication.current_server_timestamp();
             let tick_bunches = staged_replication.tick_combat(now_secs, &self.schemas)?;
             staged_reply_actor_bunches.extend(tick_bunches);
+            staged_post_actor_ctrl_msgs.extend(staged_replication.take_pending_control_messages());
         }
 
         // Atomic commit point: all bunches decoded, validated, and actor opens prepared without error.
@@ -2309,5 +2336,67 @@ mod tests {
         );
         assert_eq!(sess.replication.camera_location, Some([105.0, 0.0, 233.0]));
         assert_eq!(sess.replication.camera_pitch_yaw, Some(1234));
+    }
+
+    #[tokio::test]
+    async fn test_tick_active_sessions_drains_burn_dot_combat_message() {
+        let server = GameServer::bind("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let src: SocketAddr = "127.0.0.1:49999".parse().unwrap();
+
+        {
+            let mut sessions = server.sessions.write().await;
+            let session = get_or_insert_session(&mut sessions, src, &server.config);
+            session.phase = SessionPhase::Replicating;
+            session.replication.real_channels_opened = true;
+            session.replication.playable_pawn_mode = true;
+            let now = session.replication.current_server_timestamp();
+            session.replication.flame_lance_burn_until_secs = Some(now + 1.0);
+            session.replication.flame_lance_next_burn_tick_secs = Some(now - 0.05);
+        }
+
+        let outgoing = server.tick_active_sessions().await.unwrap();
+        assert_eq!(outgoing.len(), 1);
+        assert_eq!(outgoing[0].0, src);
+
+        let mut decoded_bunches = Vec::new();
+        for raw_pkt in &outgoing[0].1 {
+            let pkt = Ue3Packet::decode(raw_pkt).unwrap();
+            decoded_bunches.extend(pkt.bunches);
+        }
+        assert!(decoded_bunches
+            .iter()
+            .any(|b| b.header.ch_index == crate::replication::PLAYER_PAWN_CHANNEL_INDEX));
+        assert!(decoded_bunches
+            .iter()
+            .any(|b| b.header.ch_index == crate::replication::BOT_PRI_CHANNEL_INDEX));
+
+        let ctrl_bunch = decoded_bunches
+            .iter()
+            .find(|b| b.header.ch_index == 0)
+            .expect("expected Channel 0 0x27 COMBAT_MESSAGE bunch from burn tick");
+        match ControlMessage::decode(&ctrl_bunch.data).unwrap() {
+            ControlMessage::MarshalPackage { chunk, .. } => {
+                // Verify 44B COMBAT_MESSAGE marshal payload contains device_id=10774, effect_id=15207, damage=40
+                assert!(chunk
+                    .windows(4)
+                    .any(|w| w == 10774u32.to_le_bytes()));
+                assert!(chunk
+                    .windows(4)
+                    .any(|w| w == 15207u32.to_le_bytes()));
+                assert!(chunk
+                    .windows(4)
+                    .any(|w| w == 40i32.to_le_bytes()));
+            }
+            other => panic!("expected MarshalPackage, got {:?}", other),
+        }
+
+        let mut sessions = server.sessions.write().await;
+        let session = sessions.get_mut(&src).unwrap();
+        assert!(session
+            .replication
+            .take_pending_control_messages()
+            .is_empty());
     }
 }

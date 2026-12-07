@@ -122,6 +122,9 @@ pub const FERNANDO_SHIELD_DEVICE_SLOT: u8 = 16;
 pub const RDS_INACTIVE: u32 = 0;
 pub const RDS_FIRING: u32 = 1;
 pub const FLAME_LANCE_MAX_AMMO: i32 = 100;
+pub const FLAME_LANCE_BURN_DAMAGE: f32 = 40.0;
+pub const FLAME_LANCE_BURN_TICK_INTERVAL_SECS: f32 = 0.4;
+pub const FLAME_LANCE_BURN_DURATION_SECS: f32 = 1.6;
 pub const DEFAULT_REQUIRED_ULTIMATE_CHARGE: i32 = 100;
 pub const FERNANDO_DEFAULT_GROUND_SPEED: f32 = 350.0;
 pub const FERNANDO_IMMORTAL_GROUND_SPEED: f32 = 175.0;
@@ -2035,6 +2038,13 @@ fn hermetic_rep_info_game_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                131,
+                REP_INFO_GAME_CLASS,
+                "r_bAllowPlayerMountingAlways",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
                 134,
                 REP_INFO_GAME_CLASS,
                 "r_bEnableHeadshots",
@@ -2045,6 +2055,13 @@ fn hermetic_rep_info_game_view() -> ClassNetCacheView {
                 142,
                 REP_INFO_GAME_CLASS,
                 "r_bAllowWeaponLagPrediction",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
+                167,
+                REP_INFO_GAME_CLASS,
+                "r_bIntroPlayed",
                 NetPropertyType::Bool,
                 1,
             ),
@@ -3103,6 +3120,8 @@ pub struct ReplicationSession {
     pub flame_lance_stop_time_secs: Option<f32>,
     pub flame_lance_ammo_at_stop: i32,
     pub flame_lance_regen_accum: f32,
+    pub flame_lance_burn_until_secs: Option<f32>,
+    pub flame_lance_next_burn_tick_secs: Option<f32>,
     pub last_combat_tick_secs: Option<f32>,
     pub fireball_hit_request_ids: VecDeque<i32>,
     pub archway_damage_dealt: f32,
@@ -3197,6 +3216,8 @@ impl ReplicationSession {
             flame_lance_stop_time_secs: None,
             flame_lance_ammo_at_stop: FLAME_LANCE_MAX_AMMO,
             flame_lance_regen_accum: 0.0,
+            flame_lance_burn_until_secs: None,
+            flame_lance_next_burn_tick_secs: None,
             last_combat_tick_secs: None,
             fireball_hit_request_ids: VecDeque::with_capacity(32),
             archway_damage_dealt: 0.0,
@@ -4282,13 +4303,23 @@ impl ReplicationSession {
                     0,
                     NetValue::Float(DEFAULT_PLAYER_VIEW_DISTANCE),
                 )?,
-                prop_item(gri_cache, "r_fMissionTime", 0, NetValue::Float(90.0))?,
-                prop_item(gri_cache, "r_nMissionTimerStateChange", 0, NetValue::Int(1))?,
+                prop_item(
+                    gri_cache,
+                    "r_fMissionTime",
+                    0,
+                    NetValue::Float(if self.playable_pawn_mode { 14400.0 } else { 90.0 }),
+                )?,
+                prop_item(
+                    gri_cache,
+                    "r_nMissionTimerStateChange",
+                    0,
+                    NetValue::Int(if self.playable_pawn_mode { 7 } else { 1 }),
+                )?,
                 prop_item(
                     gri_cache,
                     "r_fMissionRemainingTime",
                     0,
-                    NetValue::Float(90.0),
+                    NetValue::Float(if self.playable_pawn_mode { 14400.0 } else { 90.0 }),
                 )?,
                 prop_item(gri_cache, "r_bEnableHeadshots", 0, NetValue::Bool(true))?,
                 prop_item(
@@ -4303,7 +4334,12 @@ impl ReplicationSession {
                     0,
                     NetValue::Bool(!self.playable_pawn_mode),
                 )?,
-                prop_item(gri_cache, "r_eGameTimerState", 0, NetValue::Enum(1))?,
+                prop_item(
+                    gri_cache,
+                    "r_eGameTimerState",
+                    0,
+                    NetValue::Enum(if self.playable_pawn_mode { 3 } else { 1 }),
+                )?,
                 prop_item(gri_cache, "r_nMissionTimerState", 0, NetValue::Enum(1))?,
                 prop_item(gri_cache, "r_eTalentsEnabled", 0, NetValue::Enum(2))?,
                 prop_item(gri_cache, "r_GameType", 0, NetValue::Enum(self.game_type))?,
@@ -4318,6 +4354,18 @@ impl ReplicationSession {
                     "r_bCanPurchaseMasterRiding",
                     0,
                     NetValue::Bool(true),
+                )?,
+                prop_item(
+                    gri_cache,
+                    "r_bAllowPlayerMountingAlways",
+                    0,
+                    NetValue::Bool(self.playable_pawn_mode),
+                )?,
+                prop_item(
+                    gri_cache,
+                    "r_bIntroPlayed",
+                    0,
+                    NetValue::Bool(self.playable_pawn_mode),
                 )?,
                 prop_item(gri_cache, "r_bCanSpoolUlt", 0, NetValue::Bool(true))?,
                 prop_item(gri_cache, "r_bUltimatesLocked", 0, NetValue::Bool(false))?,
@@ -5130,6 +5178,8 @@ impl ReplicationSession {
         let raw_next = self.archway_pawn.health - damage;
         if raw_next <= 0.0 {
             self.archway_pawn.health = self.archway_pawn.max_health;
+            self.flame_lance_burn_until_secs = None;
+            self.flame_lance_next_burn_tick_secs = None;
             tracing::info!(
                 "💀 Archway Fernando defeated (total_dmg={:.1}); respawned at {:.0} HP",
                 self.archway_damage_dealt,
@@ -5394,6 +5444,38 @@ impl ReplicationSession {
             }
         }
 
+        // 4. Flame Lance burn DoT (40.0 dmg every 0.4s for 1.6s after last direct hit)
+        while let (Some(next_tick), Some(burn_until)) = (
+            self.flame_lance_next_burn_tick_secs,
+            self.flame_lance_burn_until_secs,
+        ) {
+            if next_tick > now_secs + 1e-4 || next_tick > burn_until + 1e-4 {
+                if next_tick > burn_until + 1e-4 {
+                    self.flame_lance_burn_until_secs = None;
+                    self.flame_lance_next_burn_tick_secs = None;
+                }
+                break;
+            }
+            let killed_dummy = self.archway_pawn.health <= FLAME_LANCE_BURN_DAMAGE;
+            replies.extend(self.apply_archway_combat_damage(
+                schemas,
+                FLAME_LANCE_BURN_DAMAGE,
+                DEVICE_FERNANDO_FLAME_LANCE,
+            )?);
+            if killed_dummy {
+                self.flame_lance_burn_until_secs = None;
+                self.flame_lance_next_burn_tick_secs = None;
+                break;
+            }
+            let updated_tick = next_tick + FLAME_LANCE_BURN_TICK_INTERVAL_SECS;
+            if updated_tick > burn_until + 1e-4 {
+                self.flame_lance_burn_until_secs = None;
+                self.flame_lance_next_burn_tick_secs = None;
+                break;
+            }
+            self.flame_lance_next_burn_tick_secs = Some(updated_tick);
+        }
+
         self.last_combat_tick_secs = Some(now_secs);
         Ok(replies)
     }
@@ -5550,11 +5632,22 @@ impl ReplicationSession {
             );
 
             if attack.struck && attack.damage > 0.0 {
+                let killed_dummy = self.archway_pawn.health <= attack.damage;
                 replies.extend(self.apply_archway_combat_damage(
                     schemas,
                     attack.damage,
                     DEVICE_FERNANDO_FLAME_LANCE,
                 )?);
+                if !killed_dummy {
+                    let now = self
+                        .last_combat_tick_secs
+                        .unwrap_or_else(|| self.current_server_timestamp());
+                    self.flame_lance_burn_until_secs = Some(now + FLAME_LANCE_BURN_DURATION_SECS);
+                    if self.flame_lance_next_burn_tick_secs.is_none() {
+                        self.flame_lance_next_burn_tick_secs =
+                            Some(now + FLAME_LANCE_BURN_TICK_INTERVAL_SECS);
+                    }
+                }
             }
         }
 
@@ -7789,12 +7882,28 @@ mod tests {
         ));
         assert_eq!(immortal_net::actor_channel::enum_wire_bit_width(5), 2);
         assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_nMissionTimerStateChange").unwrap(),
+            115
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_bAllowPlayerMountingAlways").unwrap(),
+            131
+        );
+        assert_eq!(
             lookup_rep_index(&schemas.rep_info_game, "r_bCanSpoolUlt").unwrap(),
             164
         );
         assert_eq!(
             lookup_rep_index(&schemas.rep_info_game, "r_bUltimatesLocked").unwrap(),
             165
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_bIntroPlayed").unwrap(),
+            167
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_eGameTimerState").unwrap(),
+            192
         );
         assert_eq!(
             lookup_rep_index(&schemas.player_controller, "ServerPurchaseItem").unwrap(),
@@ -7823,6 +7932,7 @@ mod tests {
         verify_flight041c_device_subclass_schemas(&schemas);
         verify_flight041h_ult_shield_mount_with_schemas(&schemas);
         verify_item_shop_and_gri_ult_flags(&schemas);
+        verify_flight041j_gri_and_flame_lance_burn(&schemas);
     }
 
     #[test]
@@ -8199,7 +8309,10 @@ mod tests {
             )
             .unwrap();
         let stop_t = session.flame_lance_stop_time_secs.unwrap();
-        assert!(session.tick_combat(stop_t + 0.40, &schemas).unwrap().is_empty());
+        let pre_regen = session.tick_combat(stop_t + 0.40, &schemas).unwrap();
+        assert!(!pre_regen
+            .iter()
+            .any(|b| b.header.ch_index == FLAME_LANCE_CHANNEL_INDEX));
         assert_eq!(session.flame_lance_ammo, 98);
 
         let tx_replies = session
@@ -9108,7 +9221,7 @@ mod tests {
         .unwrap();
         assert!(decoded_hermetic.items.iter().any(|it| matches!(
             it,
-            ReplicatedItem::Property { name, value: NetValue::Enum(1), .. }
+            ReplicatedItem::Property { name, value: NetValue::Enum(3), .. }
                 if name == "r_eGameTimerState"
         )));
         assert!(decoded_hermetic.items.iter().any(|it| matches!(
@@ -9139,8 +9252,8 @@ mod tests {
             let real = ActorReplicationSchemas::from_upk_dir(upk_dir).unwrap();
             let mut real_session = ReplicationSession::new();
             let gri_real = real_session.encode_gri_open_bunch(&real).unwrap();
-            assert_eq!(gri_real.num_bits, 398);
-            assert_eq!(gri_hermetic.num_bits, 398);
+            assert_eq!(gri_real.num_bits, 416);
+            assert_eq!(gri_hermetic.num_bits, 416);
             let decoded_real = ActorBunchCodec::decode_bunch(
                 &gri_real,
                 &real.rep_info_game,
@@ -9807,6 +9920,174 @@ mod tests {
         )));
     }
 
+    fn verify_flight041j_gri_and_flame_lance_burn(schemas: &ActorReplicationSchemas) {
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        let open_bunches = session.open_real_actor_channels(schemas).unwrap();
+
+        // 1. Live playable GRI (ch=81) has match-active fields
+        let gri_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == GRI_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=81 GRI open bunch");
+        let (_, gri_layout) = schemas.for_channel(GRI_CHANNEL_INDEX).unwrap();
+        let gri_dec =
+            ActorBunchCodec::decode_bunch(gri_open, &schemas.rep_info_game, Some(gri_layout))
+                .unwrap();
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Enum(3), .. }
+                if name == "r_eGameTimerState"
+        )));
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(7), .. }
+                if name == "r_nMissionTimerStateChange"
+        )));
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bIntroPlayed"
+        )));
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bAllowPlayerMountingAlways"
+        )));
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "r_fMissionTime" && (*v - 14400.0).abs() < 1e-3
+        )));
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "r_fMissionRemainingTime" && (*v - 14400.0).abs() < 1e-3
+        )));
+
+        // 2. Flame Lance Burn DoT: direct hit schedules 0.4s tick, 4x 40.0 ticks over 1.6s,
+        //    refreshes without resetting tick phase, and clears cleanly on dummy death/respawn.
+        let _ = session.tick_combat(10.0, schemas).unwrap();
+        let start_hp = session.archway_pawn.health;
+        let hit1 = session
+            .handle_flame_lance_fire(
+                "ServerInstantFireSingleImpact",
+                &[
+                    rpc_param(
+                        "MovementClientLoc",
+                        Some(vec![NetValue::Vector([1600.0, 239.0, 259.0])]),
+                    ),
+                    rpc_param("StartTraceX", Some(vec![NetValue::Float(1600.0)])),
+                    rpc_param("StartTraceY", Some(vec![NetValue::Float(239.0)])),
+                    rpc_param("EndTraceX", Some(vec![NetValue::Float(1890.0)])),
+                    rpc_param("EndTraceY", Some(vec![NetValue::Float(239.0)])),
+                ],
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(!hit1.is_empty());
+        assert!((session.archway_pawn.health - (start_hp - 35.0)).abs() < 1e-3);
+        assert_eq!(session.flame_lance_next_burn_tick_secs, Some(10.4));
+        assert_eq!(session.flame_lance_burn_until_secs, Some(11.6));
+
+        // Before 10.4s: no burn tick yet
+        let pre_tick = session.tick_combat(10.35, schemas).unwrap();
+        assert!(pre_tick.is_empty());
+
+        // At 10.4s: tick 1 (40.0 dmg)
+        let tick1 = session.tick_combat(10.4, schemas).unwrap();
+        assert_eq!(tick1.len(), 2);
+        assert!((session.archway_pawn.health - (start_hp - 75.0)).abs() < 1e-3);
+        assert!((session.flame_lance_next_burn_tick_secs.unwrap() - 10.8).abs() < 1e-4);
+
+        // Consecutive hit at 10.5s refreshes burn_until to 12.1 without resetting next_tick (10.8)
+        let _ = session.tick_combat(10.5, schemas).unwrap();
+        let _ = session
+            .handle_flame_lance_fire(
+                "ServerInstantFireSingleImpact",
+                &[
+                    rpc_param(
+                        "MovementClientLoc",
+                        Some(vec![NetValue::Vector([1600.0, 239.0, 259.0])]),
+                    ),
+                    rpc_param("StartTraceX", Some(vec![NetValue::Float(1600.0)])),
+                    rpc_param("StartTraceY", Some(vec![NetValue::Float(239.0)])),
+                    rpc_param("EndTraceX", Some(vec![NetValue::Float(1890.0)])),
+                    rpc_param("EndTraceY", Some(vec![NetValue::Float(239.0)])),
+                ],
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!((session.flame_lance_next_burn_tick_secs.unwrap() - 10.8).abs() < 1e-4);
+        assert!((session.flame_lance_burn_until_secs.unwrap() - 12.1).abs() < 1e-4);
+
+        // Advance past 12.1s -> 4 ticks (10.8, 11.2, 11.6, 12.0) = 160.0 dmg, then cleared
+        let rem_ticks = session.tick_combat(12.2, schemas).unwrap();
+        assert_eq!(rem_ticks.len(), 8);
+        assert!((session.archway_pawn.health - (start_hp - 270.0)).abs() < 1e-2);
+        assert!(session.flame_lance_burn_until_secs.is_none());
+        assert!(session.flame_lance_next_burn_tick_secs.is_none());
+
+        // Burn clears cleanly when dummy dies/respawns from a burn tick
+        session.archway_pawn.health = 60.0;
+        let _ = session.tick_combat(20.0, schemas).unwrap();
+        let _ = session
+            .handle_flame_lance_fire(
+                "ServerInstantFireSingleImpact",
+                &[
+                    rpc_param(
+                        "MovementClientLoc",
+                        Some(vec![NetValue::Vector([1600.0, 239.0, 259.0])]),
+                    ),
+                    rpc_param("StartTraceX", Some(vec![NetValue::Float(1600.0)])),
+                    rpc_param("StartTraceY", Some(vec![NetValue::Float(239.0)])),
+                    rpc_param("EndTraceX", Some(vec![NetValue::Float(1890.0)])),
+                    rpc_param("EndTraceY", Some(vec![NetValue::Float(239.0)])),
+                ],
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!((session.archway_pawn.health - 25.0).abs() < 1e-3);
+        let kill_tick = session.tick_combat(20.4, schemas).unwrap();
+        assert_eq!(kill_tick.len(), 2);
+        assert!((session.archway_pawn.health - session.archway_pawn.max_health).abs() < 1e-3);
+        assert!(session.flame_lance_burn_until_secs.is_none());
+        assert!(session.flame_lance_next_burn_tick_secs.is_none());
+
+        // Direct-hit kill clears burn timers cleanly (does not leave respawned dummy burning)
+        session.archway_pawn.health = 25.0;
+        let _ = session.tick_combat(30.0, schemas).unwrap();
+        let _ = session
+            .handle_flame_lance_fire(
+                "ServerInstantFireSingleImpact",
+                &[
+                    rpc_param(
+                        "MovementClientLoc",
+                        Some(vec![NetValue::Vector([1600.0, 239.0, 259.0])]),
+                    ),
+                    rpc_param("StartTraceX", Some(vec![NetValue::Float(1600.0)])),
+                    rpc_param("StartTraceY", Some(vec![NetValue::Float(239.0)])),
+                    rpc_param("EndTraceX", Some(vec![NetValue::Float(1890.0)])),
+                    rpc_param("EndTraceY", Some(vec![NetValue::Float(239.0)])),
+                ],
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!((session.archway_pawn.health - session.archway_pawn.max_health).abs() < 1e-3);
+        assert!(session.flame_lance_burn_until_secs.is_none());
+        assert!(session.flame_lance_next_burn_tick_secs.is_none());
+    }
+
+    #[test]
+    fn test_flight041j_gri_and_flame_lance_burn_hermetic() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        verify_flight041j_gri_and_flame_lance_burn(&schemas);
+    }
+
     #[test]
     fn test_flight041i_item_shop_transition_and_gri_ult_flags_hermetic() {
         let schemas = ActorReplicationSchemas::hermetic();
@@ -9817,7 +10098,6 @@ mod tests {
     fn test_flight041h_ult_shield_mount_hermetic() {
         let schemas = ActorReplicationSchemas::hermetic();
         verify_flight041h_ult_shield_mount_with_schemas(&schemas);
-        verify_item_shop_and_gri_ult_flags(&schemas);
     }
 
     #[test]
