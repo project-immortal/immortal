@@ -152,6 +152,16 @@ pub const PLAYER_FERNANDO_SPAWN_Y: f32 = 0.0;
 pub const PLAYER_FERNANDO_SPAWN_Z: f32 = 259.0;
 pub const PLAYER_FERNANDO_PAWN_ID: i32 = 65;
 
+/// Returns `true` when `loc` is inside the Shooting Range spawn-room / item-shop alcove
+/// around `(-224.0, 0.0, 195.0..259.0)`. In `CAP-05_oracle_interactive.pcapng` (`Ch 5` `f=3669`),
+/// `r_bIsInItemShop` flips `True -> False` once the pawn steps past `Y ~ 192`.
+pub fn is_in_shooting_range_item_shop(loc: [f32; 3]) -> bool {
+    (loc[0] - PLAYER_FERNANDO_SPAWN_X).abs() <= 224.0
+        && (loc[1] - PLAYER_FERNANDO_SPAWN_Y).abs() < 192.0
+        && loc[2] >= 100.0
+        && loc[2] <= 450.0
+}
+
 // Verified CAP-04 Shooting Range archway Fernando bot + game rules constants
 pub const ARCHWAY_FERNANDO_SPAWN_X: f32 = 1890.0;
 pub const ARCHWAY_FERNANDO_SPAWN_Y: f32 = 239.0;
@@ -2011,6 +2021,20 @@ fn hermetic_rep_info_game_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                164,
+                REP_INFO_GAME_CLASS,
+                "r_bCanSpoolUlt",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
+                165,
+                REP_INFO_GAME_CLASS,
+                "r_bUltimatesLocked",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
                 134,
                 REP_INFO_GAME_CLASS,
                 "r_bEnableHeadshots",
@@ -3091,6 +3115,7 @@ pub struct ReplicationSession {
     pub immortal_active: bool,
     pub immortal_expires_at_secs: Option<f32>,
     pub is_mounted: bool,
+    pub is_in_item_shop: bool,
     pub ultimate_charge: i32,
     pub required_ultimate_charge: i32,
     pub ult_passive_accum: f32,
@@ -3184,6 +3209,7 @@ impl ReplicationSession {
             immortal_active: false,
             immortal_expires_at_secs: None,
             is_mounted: false,
+            is_in_item_shop: true,
             ultimate_charge: DEFAULT_REQUIRED_ULTIMATE_CHARGE,
             required_ultimate_charge: DEFAULT_REQUIRED_ULTIMATE_CHARGE,
             ult_passive_accum: 0.0,
@@ -3878,11 +3904,13 @@ impl ReplicationSession {
             NetValue::Object(ObjectRef::DynamicChannel(PLAYER_CONTROLLER_CHANNEL_INDEX)),
         )?);
         Self::push_fernando_common_props(pawn_cache, pawn, PLAYER_FERNANDO_PAWN_ID, &mut items)?;
+        self.is_in_item_shop =
+            is_in_shooting_range_item_shop([pawn.location.x, pawn.location.y, pawn.location.z]);
         items.push(prop_item(
             pawn_cache,
             "r_bIsInItemShop",
             0,
-            NetValue::Bool(true),
+            NetValue::Bool(self.is_in_item_shop),
         )?);
         items.push(prop_item(
             pawn_cache,
@@ -4291,6 +4319,8 @@ impl ReplicationSession {
                     0,
                     NetValue::Bool(true),
                 )?,
+                prop_item(gri_cache, "r_bCanSpoolUlt", 0, NetValue::Bool(true))?,
+                prop_item(gri_cache, "r_bUltimatesLocked", 0, NetValue::Bool(false))?,
             ],
         };
         let seq = self.next_gri_seq();
@@ -5030,7 +5060,29 @@ impl ReplicationSession {
                 items: vec![reply_item],
             },
         )?;
-        Ok(vec![bunch])
+        let mut out = vec![bunch];
+        let now_in_shop = is_in_shooting_range_item_shop(res.accepted_location);
+        if self.playable_pawn_mode && now_in_shop != self.is_in_item_shop {
+            self.is_in_item_shop = now_in_shop;
+            let pawn_cache = &schemas.pawn_fernando;
+            let pawn_seq = self.next_playable_pawn_seq();
+            out.push(ActorBunchCodec::encode_to_bunch(
+                PLAYABLE_PAWN_CHANNEL_INDEX,
+                pawn_seq,
+                true,
+                pawn_cache,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![prop_item(
+                        pawn_cache,
+                        "r_bIsInItemShop",
+                        0,
+                        NetValue::Bool(now_in_shop),
+                    )?],
+                },
+            )?);
+        }
+        Ok(out)
     }
 
     fn push_bounded_req_id(queue: &mut VecDeque<i32>, id: i32) {
@@ -7737,6 +7789,14 @@ mod tests {
         ));
         assert_eq!(immortal_net::actor_channel::enum_wire_bit_width(5), 2);
         assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_bCanSpoolUlt").unwrap(),
+            164
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_bUltimatesLocked").unwrap(),
+            165
+        );
+        assert_eq!(
             lookup_rep_index(&schemas.player_controller, "ServerPurchaseItem").unwrap(),
             165
         );
@@ -7762,6 +7822,7 @@ mod tests {
         verify_flight041b_shield_and_immortal_with_schemas(&schemas);
         verify_flight041c_device_subclass_schemas(&schemas);
         verify_flight041h_ult_shield_mount_with_schemas(&schemas);
+        verify_item_shop_and_gri_ult_flags(&schemas);
     }
 
     #[test]
@@ -9060,6 +9121,16 @@ mod tests {
             ReplicatedItem::Property { name, value: NetValue::Enum(7), .. }
                 if name == "r_GameType"
         )));
+        assert!(decoded_hermetic.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bCanSpoolUlt"
+        )));
+        assert!(decoded_hermetic.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(false), .. }
+                if name == "r_bUltimatesLocked"
+        )));
 
         let upk_dir = Path::new(
             "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole",
@@ -9068,8 +9139,8 @@ mod tests {
             let real = ActorReplicationSchemas::from_upk_dir(upk_dir).unwrap();
             let mut real_session = ReplicationSession::new();
             let gri_real = real_session.encode_gri_open_bunch(&real).unwrap();
-            assert_eq!(gri_real.num_bits, 380);
-            assert_eq!(gri_hermetic.num_bits, 380);
+            assert_eq!(gri_real.num_bits, 398);
+            assert_eq!(gri_hermetic.num_bits, 398);
             let decoded_real = ActorBunchCodec::decode_bunch(
                 &gri_real,
                 &real.rep_info_game,
@@ -9620,10 +9691,133 @@ mod tests {
         assert!(mounted_shield[2].header.flags.b_open);
     }
 
+    fn verify_item_shop_and_gri_ult_flags(schemas: &ActorReplicationSchemas) {
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        let open_bunches = session.open_real_actor_channels(schemas).unwrap();
+
+        // 1. ch=81 GRI open bunch replicates r_bCanSpoolUlt=true and r_bUltimatesLocked=false
+        let gri_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == GRI_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=81 GRI open bunch");
+        let (_, gri_layout) = schemas.for_channel(GRI_CHANNEL_INDEX).unwrap();
+        let gri_dec =
+            ActorBunchCodec::decode_bunch(gri_open, &schemas.rep_info_game, Some(gri_layout))
+                .unwrap();
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bCanSpoolUlt"
+        )));
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(false), .. }
+                if name == "r_bUltimatesLocked"
+        )));
+
+        // 2. ch=5 Pawn open bunch starts with r_bIsInItemShop=true at spawn
+        assert!(session.is_in_item_shop);
+        let ch5_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == PLAYABLE_PAWN_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=5 open bunch");
+        let (_, ch5_layout) = schemas.for_channel(PLAYABLE_PAWN_CHANNEL_INDEX).unwrap();
+        let ch5_dec =
+            ActorBunchCodec::decode_bunch(ch5_open, &schemas.pawn_fernando, Some(ch5_layout))
+                .unwrap();
+        assert!(ch5_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bIsInItemShop"
+        )));
+
+        // Helper to send a ServerMove to a target location
+        let send_move = |sess: &mut ReplicationSession, ts: f32, loc: [f32; 3]| {
+            let decoded = ActorBunch {
+                open_header: None,
+                items: vec![rpc_item(
+                    &schemas.player_controller,
+                    "ServerMove",
+                    vec![
+                        rpc_param("TimeStamp", Some(vec![NetValue::Float(ts)])),
+                        rpc_param("InAccel", Some(vec![NetValue::Vector([0.0, 0.0, 0.0])])),
+                        rpc_param("ClientLoc", Some(vec![NetValue::Vector(loc)])),
+                        rpc_param("CompressedFlags", Some(vec![NetValue::Byte(0)])),
+                        rpc_param("ClientRoll", Some(vec![NetValue::Byte(0)])),
+                        rpc_param("View", Some(vec![NetValue::Int(0)])),
+                    ],
+                )
+                .unwrap()],
+            };
+            sess.process_inbound_actor_bunch(
+                PLAYER_CONTROLLER_CHANNEL_INDEX,
+                &decoded,
+                schemas,
+                &world,
+            )
+            .unwrap()
+        };
+
+        // 3. Stepping inside spawn keeps is_in_item_shop=true (no ch=5 bunch)
+        let inside_replies = send_move(&mut session, 1.0, [-224.0, 50.0, 213.0]);
+        assert!(session.is_in_item_shop);
+        assert_eq!(inside_replies.len(), 1);
+
+        // 4. Stepping out past Y=192 flips r_bIsInItemShop -> false on ch=5
+        let _ = send_move(&mut session, 1.25, [-224.0, 140.0, 213.0]);
+        let exit_replies = send_move(&mut session, 1.50, [-224.0, 200.0, 213.0]);
+        assert!(!session.is_in_item_shop);
+        assert_eq!(exit_replies.len(), 2);
+        assert_eq!(exit_replies[1].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
+        let ch5_exit =
+            ActorBunchCodec::decode_bunch(&exit_replies[1], &schemas.pawn_fernando, None).unwrap();
+        assert!(ch5_exit.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(false), .. }
+                if name == "r_bIsInItemShop"
+        )));
+
+        // 5. Walking further out does not re-emit ch=5 r_bIsInItemShop
+        let courtyard_replies = send_move(&mut session, 1.75, [-224.0, 250.0, 213.0]);
+        assert!(!session.is_in_item_shop);
+        assert_eq!(courtyard_replies.len(), 1);
+
+        // 6. Re-entering spawn alcove flips r_bIsInItemShop -> true on ch=5
+        let mut reentry_ch5_bunches = Vec::new();
+        for (ts, y) in [(2.00, 160.0), (2.25, 80.0)] {
+            for b in send_move(&mut session, ts, [-224.0, y, 213.0]) {
+                if b.header.ch_index == PLAYABLE_PAWN_CHANNEL_INDEX {
+                    reentry_ch5_bunches.push(b);
+                }
+            }
+        }
+        assert!(session.is_in_item_shop);
+        assert_eq!(reentry_ch5_bunches.len(), 1);
+        let ch5_reentry = ActorBunchCodec::decode_bunch(
+            &reentry_ch5_bunches[0],
+            &schemas.pawn_fernando,
+            None,
+        )
+        .unwrap();
+        assert!(ch5_reentry.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bIsInItemShop"
+        )));
+    }
+
+    #[test]
+    fn test_flight041i_item_shop_transition_and_gri_ult_flags_hermetic() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        verify_item_shop_and_gri_ult_flags(&schemas);
+    }
+
     #[test]
     fn test_flight041h_ult_shield_mount_hermetic() {
         let schemas = ActorReplicationSchemas::hermetic();
         verify_flight041h_ult_shield_mount_with_schemas(&schemas);
+        verify_item_shop_and_gri_ult_flags(&schemas);
     }
 
     #[test]

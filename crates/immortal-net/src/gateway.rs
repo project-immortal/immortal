@@ -19,6 +19,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, error, info, warn};
 
+const MCTS_QUEUE_STATE_IN_GAME: u32 = 8;
+const MCTS_QUEUE_ID_CACHE_BREAKER: u64 = 435;
+
 /// Configuration options for the Tokio TCP Auth Gateway server.
 #[derive(Debug, Clone)]
 pub struct AuthGatewayConfig {
@@ -34,6 +37,7 @@ pub struct AuthGatewayConfig {
     pub post_login_invite_delay_ms: u64,
     pub post_login_accept_delay_ms: u64,
     pub post_login_launch_delay_ms: u64,
+    pub post_launch_queue_state_delay_ms: u64,
     pub skip_match_invite: bool,
 }
 
@@ -52,6 +56,7 @@ impl Default for AuthGatewayConfig {
             post_login_invite_delay_ms: 100,
             post_login_accept_delay_ms: 4000,
             post_login_launch_delay_ms: 3000,
+            post_launch_queue_state_delay_ms: 1500,
             skip_match_invite: false,
         }
     }
@@ -176,6 +181,61 @@ pub use crate::mcts_handshake::{
     MCTS_TOKEN_QUEUE_CATEGORY, MCTS_TOKEN_TASK_FORCE, MCTS_TOKEN_TIMEOUT_WARNING,
     MCTS_WIRE_FLAG_CHUNK,
 };
+
+fn spawn_post_launch_queue_state_unlock(
+    tx: mpsc::Sender<Vec<u8>>,
+    delay_ms: u64,
+    account_id: u64,
+    bot_id: u32,
+    peer_addr: SocketAddr,
+) {
+    tokio::spawn(async move {
+        if delay_ms > 0 {
+            tokio::time::sleep(tokio::time::Duration::from_millis(delay_ms)).await;
+        }
+        let frames = [
+            create_mcts_queue_definition_frame(
+                MCTS_QUEUE_ID_CACHE_BREAKER,
+                MAP_GAME_ID_SHOOTING_RANGE,
+                MCTS_QUEUE_STATE_IN_GAME,
+            ),
+            create_mcts_queue_definition_frame(
+                434,
+                MAP_GAME_ID_SHOOTING_RANGE,
+                MCTS_QUEUE_STATE_IN_GAME,
+            ),
+            create_mcts_match_status_with_members_frame(
+                MCTS_QUEUE_ID_CACHE_BREAKER,
+                878850364,
+                10,
+                0,
+                5,
+                MCTS_QUEUE_STATE_IN_GAME,
+                account_id,
+                bot_id,
+            ),
+            create_mcts_match_status_with_members_frame(
+                434,
+                878850364,
+                10,
+                0,
+                5,
+                MCTS_QUEUE_STATE_IN_GAME,
+                account_id,
+                bot_id,
+            ),
+        ];
+        for frame in frames {
+            if tx.send(frame).await.is_err() {
+                return;
+            }
+        }
+        info!(
+            "Dispatched post-launch QueueState={} unlock sequence (cache-break 434 -> {} -> 434) for {}",
+            MCTS_QUEUE_STATE_IN_GAME, MCTS_QUEUE_ID_CACHE_BREAKER, peer_addr
+        );
+    });
+}
 
 async fn handle_connection(
     stream: TcpStream,
@@ -317,6 +377,13 @@ async fn handle_connection(
                     .send(change_map_frame)
                     .await
                     .map_err(|e| NetError::Io(std::io::Error::other(e.to_string())))?;
+                spawn_post_launch_queue_state_unlock(
+                    write_tx.clone(),
+                    config.post_launch_queue_state_delay_ms,
+                    config.account_id,
+                    bot_id,
+                    peer_addr,
+                );
                 if config.skip_match_invite {
                     info!(
                         "Reactively dispatched direct Shooting Range sequence (QueryServers, MatchStatus 10, MapInstanceAssigned 0x{:08x}, LaunchMapInstance, ChangeMap 0x847de68b) upon champion selection from {}",
@@ -339,8 +406,13 @@ async fn handle_connection(
                     .windows(2)
                     .any(|w| w == MCTS_TOKEN_QUEUE_CATEGORY.to_le_bytes());
             if is_query_servers {
+                let queue_state = if transition_dispatched.load(Ordering::SeqCst) {
+                    MCTS_QUEUE_STATE_IN_GAME
+                } else {
+                    7
+                };
                 let queue_def_frame =
-                    create_mcts_queue_definition_frame(434, MAP_GAME_ID_SHOOTING_RANGE, 7);
+                    create_mcts_queue_definition_frame(434, MAP_GAME_ID_SHOOTING_RANGE, queue_state);
                 write_tx
                     .send(queue_def_frame)
                     .await
@@ -615,6 +687,13 @@ async fn handle_connection(
                     if tx.send(change_map_frame).await.is_err() {
                         return;
                     }
+                    spawn_post_launch_queue_state_unlock(
+                        tx.clone(),
+                        cfg.post_launch_queue_state_delay_ms,
+                        cfg.account_id,
+                        bot_id,
+                        peer_addr,
+                    );
 
                     info!(
                         "Dispatched Live MCTS Shooting Range transition sequence (queued -> invited -> invite -> status 8 -> roster -> status 10 -> map_instance_assigned 0x{:08x} -> launch_map_instance -> change_map 0x847de68b) for {}",
@@ -799,6 +878,7 @@ mod tests {
         assert_eq!(config.post_login_invite_delay_ms, 100);
         assert_eq!(config.post_login_accept_delay_ms, 4000);
         assert_eq!(config.post_login_launch_delay_ms, 3000);
+        assert_eq!(config.post_launch_queue_state_delay_ms, 1500);
         assert!(!config.skip_match_invite);
     }
 
@@ -1176,6 +1256,132 @@ mod tests {
                 .windows(4)
                 .any(|w| w == 0x39d5_ce77u32.to_le_bytes())
         );
+
+        drop(stream);
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_auth_gateway_post_launch_queue_state_unlock_breaks_cache_434_435_434() {
+        let config = AuthGatewayConfig {
+            bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            post_login_settle_delay_ms: 10,
+            post_launch_queue_state_delay_ms: 0,
+            skip_match_invite: true,
+            ..Default::default()
+        };
+        let gateway = AuthGateway::bind_with_config(config).await.unwrap();
+        let addr = gateway.local_addr().unwrap();
+        let handle = gateway.spawn().unwrap();
+
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+
+        // Step 1: Client Auth Request / Hello
+        let mut hello = Vec::with_capacity(4 + MCTS_CLIENT_AUTH_REQUEST_LEN as usize);
+        hello.extend_from_slice(&MCTS_CLIENT_AUTH_REQUEST_LEN.to_le_bytes());
+        hello.extend_from_slice(&MCTS_CLIENT_AUTH_REQUEST_FLAGS.to_le_bytes());
+        hello.resize(4 + MCTS_CLIENT_AUTH_REQUEST_LEN as usize, 0);
+        stream.write_all(&hello).await.unwrap();
+        let mut hello_resp = [0u8; 24];
+        stream.read_exact(&mut hello_resp).await.unwrap();
+
+        // Step 2: Client SendLogin and drain login/roster frames
+        let mut login = Vec::with_capacity(4 + MCTS_CLIENT_CRYPTO_TICKET_LEN as usize);
+        login.extend_from_slice(&MCTS_CLIENT_CRYPTO_TICKET_LEN.to_le_bytes());
+        login.extend_from_slice(&MCTS_CLIENT_CRYPTO_TICKET_FLAGS.to_le_bytes());
+        login.resize(4 + MCTS_CLIENT_CRYPTO_TICKET_LEN as usize, 0);
+        stream.write_all(&login).await.unwrap();
+
+        let mut login_buf = Vec::new();
+        tokio::time::timeout(tokio::time::Duration::from_secs(2), async {
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                login_buf.extend_from_slice(&buf[..n]);
+                if login_buf
+                    .windows(4)
+                    .any(|w| w == MCTS_FUNCTION_ID_CHAMPION_ROSTER.to_le_bytes())
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for login roster");
+
+        // Step 3: Trigger launch and read all frames through the 4 post-launch QueueState=8 unlock frames
+        let mut post_login = Vec::with_capacity(8);
+        post_login.extend_from_slice(&4u16.to_le_bytes());
+        post_login.extend_from_slice(&0u16.to_le_bytes());
+        post_login.extend_from_slice(&[0u8; 4]);
+        stream.write_all(&post_login).await.unwrap();
+
+        let mut frames: Vec<Vec<u8>> = Vec::new();
+        let read_res = tokio::time::timeout(tokio::time::Duration::from_secs(2), async {
+            // Expected in skip_match_invite=true mode:
+            // [0] QueryServers(434, 7), [1] MatchStatus(434, 7), [2] MapInstanceAssigned,
+            // [3] LaunchMapInstance, [4] ChangeMap,
+            // [5] QueryServers(435, 8), [6] QueryServers(434, 8),
+            // [7] MatchStatus(435, 8), [8] MatchStatus(434, 8)
+            for _ in 0..9 {
+                let mut hdr = [0u8; 4];
+                stream.read_exact(&mut hdr).await.unwrap();
+                let len = u16::from_le_bytes([hdr[0], hdr[1]]) as usize;
+                let mut payload = vec![0u8; len];
+                stream.read_exact(&mut payload).await.unwrap();
+                let mut full = Vec::with_capacity(4 + len);
+                full.extend_from_slice(&hdr);
+                full.extend_from_slice(&payload);
+                frames.push(full);
+            }
+        })
+        .await;
+        assert!(read_res.is_ok(), "timed out waiting for 9 launch+unlock frames");
+
+        assert!(
+            !frames
+                .iter()
+                .any(|f| f.windows(4).any(|w| w == 0x39d5_ce77u32.to_le_bytes())),
+            "skip_match_invite=true must NOT emit 0x39d5ce77"
+        );
+
+        let func_id = |f: &[u8]| u32::from_le_bytes([f[5], f[6], f[7], f[8]]);
+        assert_eq!(func_id(&frames[4]), MCTS_FUNCTION_ID_CHANGE_MAP);
+
+        let expected_frames = [
+            create_mcts_queue_definition_frame(
+                MCTS_QUEUE_ID_CACHE_BREAKER,
+                MAP_GAME_ID_SHOOTING_RANGE,
+                MCTS_QUEUE_STATE_IN_GAME,
+            ),
+            create_mcts_queue_definition_frame(
+                434,
+                MAP_GAME_ID_SHOOTING_RANGE,
+                MCTS_QUEUE_STATE_IN_GAME,
+            ),
+            create_mcts_match_status_with_members_frame(
+                MCTS_QUEUE_ID_CACHE_BREAKER,
+                878850364,
+                10,
+                0,
+                5,
+                MCTS_QUEUE_STATE_IN_GAME,
+                109775243102792335,
+                BOT_ID_FERNANDO,
+            ),
+            create_mcts_match_status_with_members_frame(
+                434,
+                878850364,
+                10,
+                0,
+                5,
+                MCTS_QUEUE_STATE_IN_GAME,
+                109775243102792335,
+                BOT_ID_FERNANDO,
+            ),
+        ];
+        assert_eq!(&frames[5..9], &expected_frames);
 
         drop(stream);
         handle.shutdown().await.unwrap();
