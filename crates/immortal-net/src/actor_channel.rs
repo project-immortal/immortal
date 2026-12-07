@@ -220,7 +220,8 @@ pub struct NetStructField {
 pub enum NetPropertyType {
     /// `BoolProperty`: 1 bit.
     Bool,
-    /// `ByteProperty`: `SerializeInt(enum_count)` when `Some(count)`, or 8-bit `u8` when `None`.
+    /// `ByteProperty`: fixed-width `SerializeBits(appCeilLogTwo(Enum->Names.Num() - 1))`
+    /// when `Some(enum_names_num)`, or 8-bit `u8` when `None`.
     Byte { enum_count: Option<u32> },
     /// `IntProperty`: 32-bit little-endian `i32`.
     Int,
@@ -234,6 +235,20 @@ pub enum NetPropertyType {
     Str,
     /// `StructProperty`: built-in or recursive `UScriptStruct`.
     Struct(NetStructKind),
+}
+
+/// Fixed-width wire bit count for `UByteProperty::NetSerializeItem` (`0x1401f00f0`):
+/// `appCeilLogTwo(Enum->Names.Num() - 1)`.
+///
+/// For `enum_names_num <= 2` (`arg <= 1`), `appCeilLogTwo(arg)` returns `0`.
+/// Examples: `2 -> 0`, `3 -> 1`, `4 -> 2`, `5 -> 2`, `10 -> 4`, `18 -> 5`, `50 -> 6`.
+pub fn enum_wire_bit_width(enum_names_num: u32) -> usize {
+    let arg = enum_names_num.saturating_sub(1);
+    if arg <= 1 {
+        0
+    } else {
+        (32 - (arg - 1).leading_zeros()) as usize
+    }
 }
 
 /// Non-return `CPF_Parm` parameter descriptor for a replicated RPC (`UFunction`).
@@ -629,7 +644,20 @@ impl ActorBunchCodec {
                 },
                 NetValue::Enum(v),
             ) => {
-                writer.write_int(*v, *count)?;
+                let bits = enum_wire_bit_width(*count);
+                if *count == 0
+                    || bits > 8
+                    || *v >= *count
+                    || !((bits == 0 && *v == 0) || (bits > 0 && *v < (1u32 << bits)))
+                {
+                    return Err(NetError::BunchError(format!(
+                        "Enum value {} out of bounds for count {} ({} bits)",
+                        v, count, bits
+                    )));
+                }
+                if bits > 0 {
+                    writer.write_bits(&[*v as u8], bits)?;
+                }
             }
             (NetPropertyType::Int, NetValue::Int(i)) => {
                 writer.write_i32(*i);
@@ -784,7 +812,22 @@ impl ActorBunchCodec {
             NetPropertyType::Byte { enum_count: None } => Ok(NetValue::Byte(reader.read_u8()?)),
             NetPropertyType::Byte {
                 enum_count: Some(count),
-            } => Ok(NetValue::Enum(reader.read_int(*count)?)),
+            } => {
+                let bits = enum_wire_bit_width(*count);
+                if *count == 0 || bits > 8 {
+                    return Err(NetError::BunchError(format!(
+                        "Invalid enum_count {} ({} bits) for ByteProperty",
+                        count, bits
+                    )));
+                }
+                let val = if bits == 0 {
+                    0
+                } else {
+                    let bytes = reader.read_bits(bits)?;
+                    u32::from(bytes[0])
+                };
+                Ok(NetValue::Enum(val))
+            }
             NetPropertyType::Int => Ok(NetValue::Int(reader.read_i32()?)),
             NetPropertyType::Float => Ok(NetValue::Float(reader.read_f32()?)),
             NetPropertyType::Object => Ok(NetValue::Object(read_object_ref(reader)?)),
@@ -1248,5 +1291,63 @@ mod tests {
         let mut r = BitReader::new(&bytes, 5).unwrap();
         let err = ActorBunchCodec::decode_update_bunch(&mut r, &cache).unwrap_err();
         assert!(matches!(err, NetError::BunchError(_)));
+    }
+
+    #[test]
+    fn test_enum_wire_bit_width_values() {
+        assert_eq!(enum_wire_bit_width(2), 0);
+        assert_eq!(enum_wire_bit_width(3), 1);
+        assert_eq!(enum_wire_bit_width(4), 2);
+        assert_eq!(enum_wire_bit_width(5), 2);
+        assert_eq!(enum_wire_bit_width(10), 4);
+        assert_eq!(enum_wire_bit_width(18), 5);
+        assert_eq!(enum_wire_bit_width(50), 6);
+    }
+
+    #[test]
+    fn test_byte_enum_fixed_width_roundtrip() {
+        let cases: &[(u32, u32, usize)] = &[
+            (10, 1, 4), // GameTimerState (N=10, v=1 -> 4 bits)
+            (4, 1, 2),  // MissionTimerState (N=4, v=1 -> 2 bits)
+            (50, 17, 6), // TG_EQUIP_POINT (N=50, v=17 -> 6 bits)
+            (50, 23, 6),
+            (50, 24, 6),
+            (50, 28, 6),
+            (5, 0, 2), // TG_REP_DEVICE_STATE (N=5, v=0..3 -> 2 bits)
+            (5, 1, 2),
+            (5, 2, 2),
+            (5, 3, 2),
+        ];
+
+        for &(enum_count, value, expected_bits) in cases {
+            let mut w = BitWriter::new();
+            ActorBunchCodec::encode_property_value(
+                &mut w,
+                &NetPropertyType::Byte {
+                    enum_count: Some(enum_count),
+                },
+                &NetValue::Enum(value),
+                0,
+            )
+            .unwrap();
+            assert_eq!(
+                w.num_bits(),
+                expected_bits,
+                "enum_count={enum_count}, value={value}"
+            );
+
+            let bytes = w.into_bytes();
+            let mut r = BitReader::new(&bytes, expected_bits).unwrap();
+            let decoded = ActorBunchCodec::decode_property_value_depth(
+                &mut r,
+                &NetPropertyType::Byte {
+                    enum_count: Some(enum_count),
+                },
+                0,
+            )
+            .unwrap();
+            assert_eq!(decoded, NetValue::Enum(value));
+            assert_eq!(r.bits_left(), 0);
+        }
     }
 }

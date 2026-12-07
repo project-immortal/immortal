@@ -953,19 +953,7 @@ fn convert_property_type(
         PropertyClass::ByteProperty => {
             let enum_count = tail_type_name
                 .and_then(|name| registry.get_enum(name))
-                .map(|en| {
-                    let count = en.names.len();
-                    if count > 1
-                        && en
-                            .resolved_names
-                            .last()
-                            .is_some_and(|last| last.ends_with("_MAX"))
-                    {
-                        (count - 1) as u32
-                    } else {
-                        count as u32
-                    }
-                });
+                .map(|en| en.names.len() as u32);
             Some(NetPropertyType::Byte { enum_count })
         }
         PropertyClass::IntProperty => Some(NetPropertyType::Int),
@@ -1554,7 +1542,7 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
                 "TgPawn",
                 "r_ReplicatedDeviceState",
                 NetPropertyType::Byte {
-                    enum_count: Some(4),
+                    enum_count: Some(5),
                 },
                 49,
             ),
@@ -2500,7 +2488,7 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
                 "TgDevice",
                 "r_eEquippedAt",
                 NetPropertyType::Byte {
-                    enum_count: Some(64),
+                    enum_count: Some(50),
                 },
                 1,
             ),
@@ -7424,11 +7412,12 @@ mod tests {
                 .map(|f| &f.kind),
             Some(NetFieldKind::Property {
                 prop_type: NetPropertyType::Byte {
-                    enum_count: Some(4)
+                    enum_count: Some(5)
                 },
                 array_dim: 49,
             })
         ));
+        assert_eq!(immortal_net::actor_channel::enum_wire_bit_width(5), 2);
         assert_eq!(
             lookup_rep_index(&schemas.player_controller, "ServerPurchaseItem").unwrap(),
             165
@@ -8034,7 +8023,7 @@ mod tests {
         // Exact bit accounting (SerializeInt(val, max) uses variable bits when val + high_bit < max):
         // - rep_index 146 with max 264 -> 8 bits (146 + 256 >= 264)
         // - array_index 16 -> 8 bits
-        // - RDS_INACTIVE (0) with enum_count=4 -> 2 bits (`00`, NOT 3 bits `000`!)
+        // - RDS_INACTIVE (0) with enum_count=5 -> fixed 2 bits via SerializeBits(2) (`00`, NOT 3 bits `000`!)
         // - rep_index 263 with max 264 -> 9 bits (263 = 7 + 256, 7 + 256 < 264)
         // - r_ShieldDisplayType (0i32) -> 32 bits
         let mut expected_w = BitWriter::new();
@@ -8042,7 +8031,7 @@ mod tests {
         let after_rep1 = expected_w.num_bits();
         expected_w.write_u8(16);
         let before_enum = expected_w.num_bits();
-        expected_w.write_int(0, 4).unwrap();
+        expected_w.write_bits(&[0], 2).unwrap();
         let after_enum = expected_w.num_bits();
         assert_eq!(after_enum - before_enum, 2, "RDS_INACTIVE must encode in exactly 2 bits");
         expected_w.write_int(263, 264).unwrap();
@@ -8678,5 +8667,160 @@ mod tests {
         assert_eq!(session.allocate_dynamic_channel(), 899);
         assert_eq!(session.allocate_dynamic_channel(), 90);
         assert_eq!(session.allocate_dynamic_channel(), 91);
+    }
+
+    #[test]
+    fn test_stage1_gri_open_bunch_fixed_width_enums() {
+        let hermetic = ActorReplicationSchemas::hermetic();
+        let mut session = ReplicationSession::new();
+        let gri_hermetic = session.encode_gri_open_bunch(&hermetic).unwrap();
+        let decoded_hermetic = ActorBunchCodec::decode_bunch(
+            &gri_hermetic,
+            &hermetic.rep_info_game,
+            Some(ActorSpawnLayout {
+                has_location: true,
+                has_rotation: false,
+                is_player_controller: false,
+            }),
+        )
+        .unwrap();
+        assert!(decoded_hermetic.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Enum(1), .. }
+                if name == "r_eGameTimerState"
+        )));
+        assert!(decoded_hermetic.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Enum(1), .. }
+                if name == "r_nMissionTimerState"
+        )));
+        assert!(decoded_hermetic.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Enum(7), .. }
+                if name == "r_GameType"
+        )));
+
+        let upk_dir = Path::new(
+            "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole",
+        );
+        if upk_dir.join("TgGame.upk").exists() {
+            let real = ActorReplicationSchemas::from_upk_dir(upk_dir).unwrap();
+            let mut real_session = ReplicationSession::new();
+            let gri_real = real_session.encode_gri_open_bunch(&real).unwrap();
+            assert_eq!(gri_real.num_bits, 380);
+            assert_eq!(gri_hermetic.num_bits, 380);
+            let decoded_real = ActorBunchCodec::decode_bunch(
+                &gri_real,
+                &real.rep_info_game,
+                Some(ActorSpawnLayout {
+                    has_location: true,
+                    has_rotation: false,
+                    is_player_controller: false,
+                }),
+            )
+            .unwrap();
+            assert_eq!(decoded_real, decoded_hermetic);
+        }
+    }
+
+    #[test]
+    fn test_stage1_tgdevice_equipped_at_6bit_fixed_width() {
+        assert_eq!(immortal_net::actor_channel::enum_wire_bit_width(50), 6);
+        let schemas = ActorReplicationSchemas::hermetic();
+        let mut session = ReplicationSession::new();
+        let bunches = session.open_real_actor_channels(&schemas).unwrap();
+
+        let mut seen_eq = Vec::new();
+        for spec in FERNANDO_DEVICE_SPECS {
+            let b = bunches
+                .iter()
+                .find(|b| b.header.ch_index == spec.ch_index)
+                .unwrap();
+            let decoded = ActorBunchCodec::decode_bunch(
+                b,
+                &schemas.device_fernando_inhand,
+                Some(ActorSpawnLayout {
+                    has_location: true,
+                    has_rotation: false,
+                    is_player_controller: false,
+                }),
+            )
+            .unwrap();
+            assert!(decoded.items.iter().any(|it| matches!(
+                it,
+                ReplicatedItem::Property { name, value: NetValue::Enum(v), .. }
+                    if name == "r_eEquippedAt" && *v == spec.equipped_at
+            )));
+            seen_eq.push(spec.equipped_at);
+        }
+        for expected in [17u32, 23, 24, 28] {
+            assert!(seen_eq.contains(&expected));
+        }
+
+        // Verify raw bit width of r_eEquippedAt (enum_count=50 -> 6 bits)
+        for eq in [17u32, 23, 24, 28] {
+            let mut w = BitWriter::new();
+            ActorBunchCodec::encode_property_value(
+                &mut w,
+                &NetPropertyType::Byte {
+                    enum_count: Some(50),
+                },
+                &NetValue::Enum(eq),
+                0,
+            )
+            .unwrap();
+            assert_eq!(w.num_bits(), 6);
+        }
+    }
+
+    #[test]
+    fn test_stage1_enum_bit_widths_device_state_role_physics() {
+        assert_eq!(immortal_net::actor_channel::enum_wire_bit_width(5), 2);
+        assert_eq!(immortal_net::actor_channel::enum_wire_bit_width(18), 5);
+
+        // TG_REP_DEVICE_STATE (N=5): 0..3 -> 2 fixed bits
+        for v in 0..=3 {
+            let mut w = BitWriter::new();
+            ActorBunchCodec::encode_property_value(
+                &mut w,
+                &NetPropertyType::Byte {
+                    enum_count: Some(5),
+                },
+                &NetValue::Enum(v),
+                0,
+            )
+            .unwrap();
+            assert_eq!(w.num_bits(), 2);
+        }
+
+        // ENetRole (N=5) -> 2 fixed bits
+        for v in 0..=3 {
+            let mut w = BitWriter::new();
+            ActorBunchCodec::encode_property_value(
+                &mut w,
+                &NetPropertyType::Byte {
+                    enum_count: Some(5),
+                },
+                &NetValue::Enum(v),
+                0,
+            )
+            .unwrap();
+            assert_eq!(w.num_bits(), 2);
+        }
+
+        // EPhysics (N=18) -> 5 fixed bits
+        for v in [0u32, 1, 2, 11, 17] {
+            let mut w = BitWriter::new();
+            ActorBunchCodec::encode_property_value(
+                &mut w,
+                &NetPropertyType::Byte {
+                    enum_count: Some(18),
+                },
+                &NetValue::Enum(v),
+                0,
+            )
+            .unwrap();
+            assert_eq!(w.num_bits(), 5);
+        }
     }
 }
