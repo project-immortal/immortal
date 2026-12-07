@@ -1758,6 +1758,13 @@ fn hermetic_rep_info_player_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                43,
+                "PlayerReplicationInfo",
+                "Team",
+                NetPropertyType::Object,
+                1,
+            ),
+            hermetic_prop(
                 44,
                 "PlayerReplicationInfo",
                 "PlayerName",
@@ -3953,6 +3960,12 @@ impl ReplicationSession {
                 prop_item(pri_cache, "bBot", 0, NetValue::Bool(true))?,
                 prop_item(
                     pri_cache,
+                    "Team",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(bot_tf_channel)),
+                )?,
+                prop_item(
+                    pri_cache,
                     "r_TaskForce",
                     0,
                     NetValue::Object(ObjectRef::DynamicChannel(bot_tf_channel)),
@@ -4075,6 +4088,12 @@ impl ReplicationSession {
         if self.playable_pawn_mode {
             let hp = self.pawn.health.round() as i32;
             items.extend([
+                prop_item(
+                    pri_cache,
+                    "Team",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(TASK_FORCE_CHANNEL_INDEX)),
+                )?,
                 prop_item(
                     pri_cache,
                     "r_TaskForce",
@@ -7259,6 +7278,14 @@ mod tests {
             it,
             ReplicatedItem::Property {
                 name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(TASK_FORCE_CHANNEL_INDEX)),
+                ..
+            } if name == "Team"
+        )));
+        assert!(bot_pri.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
                 value: NetValue::Object(ObjectRef::DynamicChannel(57)),
                 ..
             } if name == "r_TaskForce"
@@ -8156,6 +8183,14 @@ mod tests {
                 .unwrap();
         assert!(pri_dec.items.iter().any(|it| matches!(
             it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(TASK_FORCE_CHANNEL_INDEX)),
+                ..
+            } if name == "Team"
+        )));
+        assert!(pri_dec.items.iter().any(|it| matches!(
+            it,
             ReplicatedItem::Property { name, value: NetValue::Int(100), .. }
                 if name == "r_nRequiredUltimateCharge"
         )));
@@ -8163,6 +8198,27 @@ mod tests {
             it,
             ReplicatedItem::Property { name, value: NetValue::Int(100), .. }
                 if name == "r_nUltimateCharge"
+        )));
+
+        // 1b. Bot PRI open bunch (ch=61) in playable_pawn_mode replicates Team=ENEMY_TASK_FORCE_CHANNEL_INDEX (70)
+        let bot_pri_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == BOT_PRI_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=61 open bunch");
+        let (_, bot_pri_layout) = schemas.for_channel(BOT_PRI_CHANNEL_INDEX).unwrap();
+        let bot_pri_dec = ActorBunchCodec::decode_bunch(
+            bot_pri_open,
+            &schemas.rep_info_player,
+            Some(bot_pri_layout),
+        )
+        .unwrap();
+        assert!(bot_pri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(ENEMY_TASK_FORCE_CHANNEL_INDEX)),
+                ..
+            } if name == "Team"
         )));
 
         // 2. E Immortal cast (ch=49 ServerStartFire)
