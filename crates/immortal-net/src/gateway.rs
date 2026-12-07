@@ -341,11 +341,14 @@ async fn handle_connection(
                 let transition_flag = Arc::clone(&transition_dispatched);
                 tokio::spawn(async move {
                     // Calibrated settling cadence: give client HUD time to finish scene and vendor loading before match launch
-                    if cfg.post_login_settle_delay_ms > 0 {
-                        tokio::time::sleep(tokio::time::Duration::from_millis(
-                            cfg.post_login_settle_delay_ms,
-                        ))
-                        .await;
+                    let settle_delay_ms = if cfg.skip_match_invite {
+                        cfg.post_login_settle_delay_ms.min(150)
+                    } else {
+                        cfg.post_login_settle_delay_ms
+                    };
+                    if settle_delay_ms > 0 {
+                        tokio::time::sleep(tokio::time::Duration::from_millis(settle_delay_ms))
+                            .await;
                     }
 
                     if !cfg.skip_match_invite {
@@ -509,6 +512,11 @@ async fn handle_connection(
                         return;
                     }
 
+                    let bot_id = if cfg.skip_match_invite {
+                        BOT_ID_FERNANDO
+                    } else {
+                        BOT_ID_VIKTOR
+                    };
                     let match_status_10 = create_mcts_match_status_with_members_frame(
                         434,
                         878850364,
@@ -517,7 +525,7 @@ async fn handle_connection(
                         5,
                         7,
                         cfg.account_id,
-                        BOT_ID_VIKTOR,
+                        bot_id,
                     );
                     if tx.send(match_status_10.clone()).await.is_err() {
                         return;
@@ -533,7 +541,9 @@ async fn handle_connection(
                         peer_addr
                     );
 
-                    tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+                    if !cfg.skip_match_invite {
+                        tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+                    }
                     if tx.send(match_status_10).await.is_err() {
                         return;
                     }
@@ -556,7 +566,9 @@ async fn handle_connection(
                         return;
                     }
 
-                    tokio::time::sleep(tokio::time::Duration::from_millis(850)).await;
+                    if !cfg.skip_match_invite {
+                        tokio::time::sleep(tokio::time::Duration::from_millis(850)).await;
+                    }
 
                     let launch_map_frame = create_mcts_launch_map_instance_frame(
                         434,
@@ -774,10 +786,6 @@ mod tests {
     async fn test_auth_gateway_skip_match_invite_direct_launch() {
         let config = AuthGatewayConfig {
             bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
-            post_login_settle_delay_ms: 10,
-            post_login_invite_delay_ms: 10,
-            post_login_accept_delay_ms: 10,
-            post_login_launch_delay_ms: 10,
             skip_match_invite: true,
             ..Default::default()
         };
@@ -806,6 +814,7 @@ mod tests {
         stream.write_all(&login).await.unwrap();
 
         // Step 3: Post-login trigger frame (4 bytes, flags 0x0000)
+        let started_at = std::time::Instant::now();
         let mut post_login = Vec::with_capacity(8);
         post_login.extend_from_slice(&4u16.to_le_bytes());
         post_login.extend_from_slice(&0u16.to_le_bytes());
@@ -832,8 +841,20 @@ mod tests {
             }
         })
         .await;
+        let elapsed = started_at.elapsed();
         assert!(read_res.is_ok(), "timed out waiting for ChangeMap");
         assert!(saw_change_map, "expected ChangeMap frame");
+        assert!(
+            elapsed < std::time::Duration::from_millis(500),
+            "expected ChangeMap within 500ms in skip_match_invite mode, got {:?}",
+            elapsed
+        );
+        assert!(
+            received
+                .windows(4)
+                .any(|w| w == BOT_ID_FERNANDO.to_le_bytes()),
+            "expected BOT_ID_FERNANDO in skip_match_invite launch sequence"
+        );
 
         assert!(
             !received
