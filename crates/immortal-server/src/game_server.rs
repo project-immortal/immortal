@@ -298,6 +298,8 @@ impl GameServer {
             };
 
             let mut buf = [0u8; 2048];
+            let mut combat_tick_interval = tokio::time::interval(std::time::Duration::from_millis(50));
+            combat_tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     recv_res = server.socket.recv_from(&mut buf) => {
@@ -323,6 +325,22 @@ impl GameServer {
                             }
                         }
                     }
+                    _ = combat_tick_interval.tick() => {
+                        match server.tick_active_sessions().await {
+                            Ok(outgoing) => {
+                                for (addr, packets) in outgoing {
+                                    for pkt_bytes in packets {
+                                        if let Err(e) = server.socket.send_to(&pkt_bytes, addr).await {
+                                            error!("Failed to send combat tick datagram to {}: {}", addr, e);
+                                        }
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                warn!("Error ticking combat sessions: {}", e);
+                            }
+                        }
+                    }
                     _ = shutdown_rx.recv() => {
                         info!("🛑 Game Server shutting down");
                         break;
@@ -337,6 +355,43 @@ impl GameServer {
             local_addr,
             join_handle,
         })
+    }
+
+    /// Ticks server-authoritative combat timers (e.g. Flame Lance ammo regen) for all active
+    /// playable sessions and encodes any resulting bunches into UE3 datagrams.
+    async fn tick_active_sessions(&self) -> Result<Vec<(SocketAddr, Vec<Vec<u8>>)>> {
+        let mut sessions = self.sessions.write().await;
+        let mut outgoing = Vec::new();
+        for (addr, session) in sessions.iter_mut() {
+            if session.phase == SessionPhase::Replicating
+                && session.replication.real_channels_opened
+                && session.replication.playable_pawn_mode
+            {
+                let now_secs = session.replication.current_server_timestamp();
+                let tick_bunches = match session.replication.tick_combat(now_secs, &self.schemas) {
+                    Ok(bunches) => bunches,
+                    Err(e) => {
+                        tracing::warn!("Error ticking combat session {}: {}", addr, e);
+                        continue;
+                    }
+                };
+                if !tick_bunches.is_empty() {
+                    let packets = match pack_ue3_replies_opt_ack(session, None, tick_bunches) {
+                        Ok(packets) => packets,
+                        Err(e) => {
+                            tracing::warn!(
+                                "Error packing combat tick replies for session {}: {}",
+                                addr,
+                                e
+                            );
+                            continue;
+                        }
+                    };
+                    outgoing.push((*addr, packets));
+                }
+            }
+        }
+        Ok(outgoing)
     }
 
     /// Handles an incoming datagram and returns any outgoing response datagrams.
@@ -757,6 +812,12 @@ impl GameServer {
             }
         }
 
+        if staged_replication.real_channels_opened && staged_replication.playable_pawn_mode {
+            let now_secs = staged_replication.current_server_timestamp();
+            let tick_bunches = staged_replication.tick_combat(now_secs, &self.schemas)?;
+            staged_reply_actor_bunches.extend(tick_bunches);
+        }
+
         // Atomic commit point: all bunches decoded, validated, and actor opens prepared without error.
         apply_pcom_prefix_metadata(session, &pkt.pcom_prefix);
         let prev_phase = session.handshake.phase;
@@ -963,6 +1024,14 @@ fn pack_ue3_replies(
     ack_packet_id: u16,
     reply_bunches: Vec<Bunch>,
 ) -> Result<Vec<Vec<u8>>> {
+    pack_ue3_replies_opt_ack(session, Some(ack_packet_id), reply_bunches)
+}
+
+fn pack_ue3_replies_opt_ack(
+    session: &mut ClientSession,
+    ack_packet_id: Option<u16>,
+    reply_bunches: Vec<Bunch>,
+) -> Result<Vec<Vec<u8>>> {
     let max_packet_bits = if session.is_dedicated {
         EXUDP_MAX_PACKET_BITS
     } else {
@@ -982,8 +1051,11 @@ fn pack_ue3_replies(
         session.pcom_prefix.clone()
     };
     let mut current = Ue3Packet::new_with_prefix(prefix, session.next_packet_id());
-    current.acks.push(ack_packet_id);
-    let mut current_bits = 14 + 15; // 14-bit PacketId + 15-bit ACK
+    let mut current_bits = 14; // 14-bit PacketId
+    if let Some(ack_id) = ack_packet_id {
+        current.acks.push(ack_id);
+        current_bits += 15; // 15-bit ACK
+    }
 
     for bunch in reply_bunches {
         let b_bits = bunch_wire_bits(&bunch, max_packet_bits);

@@ -21,7 +21,7 @@
 //!   bitstreams are synthesized (`PSL-INV-012`).
 
 use crate::combat::{
-    evaluate_fireball_sweep, CylinderHitbox, HeadHitbox, ShieldBarrier, TargetHitbox,
+    evaluate_charge_sweep, CylinderHitbox, HeadHitbox, ShieldBarrier, TargetHitbox,
 };
 use crate::world::WorldCollisionScene;
 use anyhow::{anyhow, Context, Result};
@@ -43,7 +43,7 @@ use immortal_net::{
 };
 pub use immortal_net::{FBitReader, FBitWriter, FInBunch};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -105,11 +105,28 @@ pub const REP_INFO_TASK_FORCE_CLASS: &str = "TgRepInfo_TaskForce";
 pub const REP_INFO_EFFECT_MANAGER_CLASS: &str = "TgEffectManager";
 pub const INVENTORY_MANAGER_PLAYER_CLASS: &str = "TgInventoryManager_Player";
 pub const DEVICE_FERNANDO_INHAND_CLASS: &str = "TgDevice_FernandoInhand";
+pub const DEPLOY_SHIELD_FERNANDO_CLASS: &str = "TgDeploy_ShieldFernando";
+pub const REP_INFO_DEPLOYABLE_CLASS: &str = "TgRepInfo_Deployable";
 
 pub const EQP_AUTO: u32 = 1;
+pub const FERNANDO_IMMORTAL_DEVICE_SLOT: u8 = 2;
+pub const FERNANDO_SHIELD_DEVICE_SLOT: u8 = 16;
 pub const RDS_INACTIVE: u32 = 0;
 pub const RDS_FIRING: u32 = 1;
 pub const FLAME_LANCE_MAX_AMMO: i32 = 100;
+pub const DEFAULT_REQUIRED_ULTIMATE_CHARGE: i32 = 100;
+pub const FERNANDO_DEFAULT_GROUND_SPEED: f32 = 350.0;
+pub const FERNANDO_IMMORTAL_GROUND_SPEED: f32 = 175.0;
+pub const FERNANDO_IMMORTAL_DURATION_SECS: f32 = 4.0;
+pub const FERNANDO_SHIELD_DEPLOYABLE_ID: i32 = 704;
+pub const FERNANDO_SHIELD_PHYSICAL_TYPE: i32 = 10035;
+pub const FERNANDO_SHIELD_HEALTH: i32 = 4000;
+pub const FERNANDO_SHIELD_CACHED_MAX_HEALTH: i32 = 8000;
+pub const FERNANDO_SHIELD_OVERLAY_MASK: i32 = 48;
+pub const FERNANDO_SHIELD_LIFESPAN_SECS: f32 = 298.0;
+pub const DYNAMIC_CHANNEL_MIN: u32 = 90;
+pub const DYNAMIC_CHANNEL_MAX_EXCL: u32 = 900;
+pub const INITIAL_UNIQUE_DEPLOYABLE_ID: i32 = 188;
 
 pub const ROLE_SIMULATED_PROXY: u32 = 1;
 pub const ROLE_AUTONOMOUS_PROXY: u32 = 2;
@@ -425,6 +442,8 @@ const NET_INDEX_DEFAULT_TG_DEVICE_AUTO_HEALING2: i32 = 23_153;
 const NET_INDEX_DEFAULT_TG_DEVICE_SHIELD_FERNANDO: i32 = 31_415;
 const NET_INDEX_DEFAULT_TG_DEVICE_SPRAY: i32 = 31_780;
 const NET_INDEX_DEFAULT_TG_DEVICE_MOUNT: i32 = 28_937;
+const NET_INDEX_DEFAULT_TG_DEPLOY_SHIELD_FERNANDO: i32 = 22_046;
+const NET_INDEX_DEFAULT_TG_REP_INFO_DEPLOYABLE: i32 = 54_174;
 const NET_INDEX_CLASS_TG_HUD: i32 = 45_835;
 const NET_INDEX_CLASS_TG_GAME_PALADINS: i32 = 42_511;
 
@@ -448,6 +467,8 @@ pub struct ActorArchetypeRefs {
     pub tg_device_shield_fernando: u32,
     pub tg_device_spray: u32,
     pub tg_device_mount: u32,
+    pub tg_deploy_shield_fernando: u32,
+    pub tg_rep_info_deployable: u32,
     pub tg_hud: u32,
     pub tg_game_paladins: u32,
 }
@@ -484,6 +505,8 @@ pub struct ActorReplicationSchemas {
     pub effect_manager: ClassNetCacheView,
     pub inventory_manager: ClassNetCacheView,
     pub device_fernando_inhand: ClassNetCacheView,
+    pub deploy_shield_fernando: ClassNetCacheView,
+    pub rep_info_deployable: ClassNetCacheView,
     pub from_real_upk: bool,
 }
 
@@ -532,6 +555,10 @@ impl ActorReplicationSchemas {
             class_net_cache_to_view(&mut registry, INVENTORY_MANAGER_PLAYER_CLASS)?;
         let device_fernando_inhand =
             class_net_cache_to_view(&mut registry, DEVICE_FERNANDO_INHAND_CLASS)?;
+        let deploy_shield_fernando =
+            class_net_cache_to_view(&mut registry, DEPLOY_SHIELD_FERNANDO_CLASS)?;
+        let rep_info_deployable =
+            class_net_cache_to_view(&mut registry, REP_INFO_DEPLOYABLE_CLASS)?;
 
         let tg_game_path = upk_dir.join("TgGame.upk");
         let archetypes = resolve_tggame_archetypes(&tg_game_path, &manifest)?;
@@ -547,6 +574,8 @@ impl ActorReplicationSchemas {
             effect_manager,
             inventory_manager,
             device_fernando_inhand,
+            deploy_shield_fernando,
+            rep_info_deployable,
             from_real_upk: true,
         })
     }
@@ -654,6 +683,12 @@ impl ActorReplicationSchemas {
             tg_device_mount: manifest
                 .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEVICE_MOUNT)
                 .expect("TgGame Default__TgDevice_Mount index in range"),
+            tg_deploy_shield_fernando: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_DEPLOY_SHIELD_FERNANDO)
+                .expect("TgGame Default__TgDeploy_ShieldFernando index in range"),
+            tg_rep_info_deployable: manifest
+                .resolve_global_index("TgGame", NET_INDEX_DEFAULT_TG_REP_INFO_DEPLOYABLE)
+                .expect("TgGame Default__TgRepInfo_Deployable index in range"),
             tg_hud: manifest
                 .resolve_global_index("TgGame", NET_INDEX_CLASS_TG_HUD)
                 .expect("TgGame TgHUD class index in range"),
@@ -673,6 +708,8 @@ impl ActorReplicationSchemas {
             effect_manager: hermetic_effect_manager_view(),
             inventory_manager: hermetic_inventory_manager_view(),
             device_fernando_inhand: hermetic_device_fernando_inhand_view(),
+            deploy_shield_fernando: hermetic_deploy_shield_fernando_view(),
+            rep_info_deployable: hermetic_rep_info_deployable_view(),
             from_real_upk: false,
         }
     }
@@ -688,6 +725,8 @@ impl ActorReplicationSchemas {
             REP_INFO_EFFECT_MANAGER_CLASS => Some(&self.effect_manager),
             INVENTORY_MANAGER_PLAYER_CLASS => Some(&self.inventory_manager),
             DEVICE_FERNANDO_INHAND_CLASS => Some(&self.device_fernando_inhand),
+            DEPLOY_SHIELD_FERNANDO_CLASS => Some(&self.deploy_shield_fernando),
+            REP_INFO_DEPLOYABLE_CLASS => Some(&self.rep_info_deployable),
             _ => None,
         }
     }
@@ -758,6 +797,8 @@ fn resolve_tggame_archetypes(
         ("Default__TgDevice_ShieldFernando", None),
         ("Default__TgDevice_Spray", None),
         ("Default__TgDevice_Mount", None),
+        ("Default__TgDeploy_ShieldFernando", None),
+        ("Default__TgRepInfo_Deployable", None),
     ]);
     let mut class_targets: BTreeMap<&str, Option<u32>> =
         BTreeMap::from([("TgHUD", None), ("TgGame_Paladins", None)]);
@@ -816,6 +857,8 @@ fn resolve_tggame_archetypes(
         tg_device_shield_fernando: get_default("Default__TgDevice_ShieldFernando")?,
         tg_device_spray: get_default("Default__TgDevice_Spray")?,
         tg_device_mount: get_default("Default__TgDevice_Mount")?,
+        tg_deploy_shield_fernando: get_default("Default__TgDeploy_ShieldFernando")?,
+        tg_rep_info_deployable: get_default("Default__TgRepInfo_Deployable")?,
         tg_hud: get_class("TgHUD")?,
         tg_game_paladins: get_class("TgGame_Paladins")?,
     })
@@ -910,7 +953,19 @@ fn convert_property_type(
         PropertyClass::ByteProperty => {
             let enum_count = tail_type_name
                 .and_then(|name| registry.get_enum(name))
-                .map(|en| en.names.len() as u32);
+                .map(|en| {
+                    let count = en.names.len();
+                    if count > 1
+                        && en
+                            .resolved_names
+                            .last()
+                            .is_some_and(|last| last.ends_with("_MAX"))
+                    {
+                        (count - 1) as u32
+                    } else {
+                        count as u32
+                    }
+                });
             Some(NetPropertyType::Byte { enum_count })
         }
         PropertyClass::IntProperty => Some(NetPropertyType::Int),
@@ -1473,7 +1528,9 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(35, "Pawn", "Health", NetPropertyType::Int, 1),
+            hermetic_prop(41, "Pawn", "GroundSpeed", NetPropertyType::Float, 1),
             hermetic_prop(52, "Pawn", "Controller", NetPropertyType::Object, 1),
+            hermetic_rpc(63, "TgPawn", "ClientOnCrowdControlBreak", vec![]),
             hermetic_rpc(
                 73,
                 "TgPawn",
@@ -1481,6 +1538,7 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
                 vec![hermetic_param("NewWeapon", NetPropertyType::Object, 1)],
             ),
             hermetic_rpc(79, "TgPawn", "ServerRequestFiremodeModifications", vec![]),
+            hermetic_prop(105, "TgPawn", "r_bIsCCImmune", NetPropertyType::Bool, 1),
             hermetic_prop(109, "TgPawn", "r_bIsInItemShop", NetPropertyType::Bool, 1),
             hermetic_prop(
                 138,
@@ -1496,7 +1554,7 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
                 "TgPawn",
                 "r_ReplicatedDeviceState",
                 NetPropertyType::Byte {
-                    enum_count: Some(5),
+                    enum_count: Some(4),
                 },
                 49,
             ),
@@ -1543,6 +1601,13 @@ fn hermetic_fernando_view() -> ClassNetCacheView {
                 243,
                 "TgPawn_Character",
                 "r_nInHandCurrentAmmo",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                263,
+                FERNANDO_PAWN_CLASS,
+                "r_ShieldDisplayType",
                 NetPropertyType::Int,
                 1,
             ),
@@ -2106,6 +2171,17 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
             ),
             hermetic_rpc(27, "Weapon", "ServerStopFire", vec![]),
             hermetic_rpc(
+                30,
+                "TgDevice",
+                "InterruptFiring",
+                vec![hermetic_param(
+                    "bServerFireFailed",
+                    NetPropertyType::Bool,
+                    1,
+                )],
+            ),
+            hermetic_rpc(31, "TgDevice", "InterruptFiringServerOnly", vec![]),
+            hermetic_rpc(
                 33,
                 "TgDevice",
                 "ClientInterrupt",
@@ -2116,6 +2192,23 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
                 )],
             ),
             hermetic_rpc(37, "TgDevice", "ClientSimulateStartFireFromServer", vec![]),
+            hermetic_rpc(
+                38,
+                "TgDevice",
+                "ServerQueueProjectileExplode",
+                vec![
+                    hermetic_param("ClientFireRequestId", NetPropertyType::Int, 1),
+                    hermetic_param("ProjectileAliveTime", NetPropertyType::Float, 1),
+                    hermetic_param("Other", NetPropertyType::Object, 1),
+                    hermetic_param("MovementTimeStamp", NetPropertyType::Float, 1),
+                    hermetic_param("HitLocationX", NetPropertyType::Float, 1),
+                    hermetic_param("HitLocationY", NetPropertyType::Float, 1),
+                    hermetic_param("HitLocationZ", NetPropertyType::Float, 1),
+                    hermetic_param("HitNormalX", NetPropertyType::Float, 1),
+                    hermetic_param("HitNormalY", NetPropertyType::Float, 1),
+                    hermetic_param("HitNormalZ", NetPropertyType::Float, 1),
+                ],
+            ),
             hermetic_rpc(
                 39,
                 "TgDevice",
@@ -2335,6 +2428,12 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
                 ],
             ),
             hermetic_rpc(
+                47,
+                "TgDevice",
+                "ClientUpdateResetAmmoRegenCounter",
+                vec![hermetic_param("deltaSec", NetPropertyType::Float, 1)],
+            ),
+            hermetic_rpc(
                 48,
                 "TgDevice",
                 "ClientStartCooldown",
@@ -2353,10 +2452,26 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
                     hermetic_param("bInitiateNewTransactionForRegen", NetPropertyType::Bool, 1),
                 ],
             ),
+            hermetic_rpc(
+                56,
+                "TgDevice",
+                "ClientValidateDelayedRegenAmmoResponse",
+                vec![
+                    hermetic_param("nTransactionID", NetPropertyType::Int, 1),
+                    hermetic_param("nAmmoChanged", NetPropertyType::Int, 1),
+                ],
+            ),
+            hermetic_rpc(
+                57,
+                "TgDevice",
+                "ClientSyncAmmoGivenFromServer",
+                vec![hermetic_param("Amount", NetPropertyType::Int, 1)],
+            ),
             hermetic_rpc(59, "TgDevice", "ServerStartReload", vec![]),
             hermetic_rpc(63, "TgDevice", "OnCanceled", vec![]),
             hermetic_prop(66, "TgDevice", "r_nDeviceLevel", NetPropertyType::Int, 1),
             hermetic_prop(69, "TgDevice", "r_nRecoilSeed", NetPropertyType::Int, 1),
+            hermetic_prop(73, "TgDevice", "r_Deployable", NetPropertyType::Object, 1),
             hermetic_prop(
                 74,
                 "TgDevice",
@@ -2400,6 +2515,175 @@ fn hermetic_device_fernando_inhand_view() -> ClassNetCacheView {
             hermetic_prop(87, "TgDevice", "r_nDeviceId", NetPropertyType::Int, 1),
         ])
         .expect("Hermetic TgDevice_FernandoInhand ClassNetCacheView")
+}
+
+fn hermetic_deploy_shield_fernando_view() -> ClassNetCacheView {
+    ClassNetCacheView::new(DEPLOY_SHIELD_FERNANDO_CLASS, 46)
+        .with_fields([
+            hermetic_prop(1, "Actor", "bCollideActors", NetPropertyType::Bool, 1),
+            hermetic_prop(3, "Actor", "bHardAttach", NetPropertyType::Bool, 1),
+            hermetic_prop(16, "Actor", "Base", NetPropertyType::Object, 1),
+            hermetic_prop(17, "Actor", "Instigator", NetPropertyType::Object, 1),
+            hermetic_prop(
+                20,
+                "Actor",
+                "RelativeLocation",
+                NetPropertyType::Struct(NetStructKind::Vector),
+                1,
+            ),
+            hermetic_prop(
+                21,
+                "Actor",
+                "RelativeRotation",
+                NetPropertyType::Struct(NetStructKind::Rotator),
+                1,
+            ),
+            hermetic_prop(26, "TgDeployable", "r_bTakeDamage", NetPropertyType::Bool, 1),
+            hermetic_prop(
+                28,
+                "TgDeployable",
+                "r_nFlashFireCount",
+                NetPropertyType::Byte { enum_count: None },
+                1,
+            ),
+            hermetic_prop(
+                30,
+                "TgDeployable",
+                "r_fInitDeployTime",
+                NetPropertyType::Float,
+                1,
+            ),
+            hermetic_prop(
+                32,
+                "TgDeployable",
+                "r_nCachedMaxHealth",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                33,
+                "TgDeployable",
+                "r_nDeployableId",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(34, "TgDeployable", "r_nHealth", NetPropertyType::Int, 1),
+            hermetic_prop(
+                36,
+                "TgDeployable",
+                "r_nPhysicalType",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                37,
+                "TgDeployable",
+                "r_nReplicateDestroyIt",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(38, "TgDeployable", "r_nSkinId", NetPropertyType::Int, 1),
+            hermetic_prop(39, "TgDeployable", "r_DRI", NetPropertyType::Object, 1),
+            hermetic_prop(
+                40,
+                "TgDeployable",
+                "r_EffectManager",
+                NetPropertyType::Object,
+                1,
+            ),
+            hermetic_prop(
+                44,
+                DEPLOY_SHIELD_FERNANDO_CLASS,
+                "r_nAegisBonusHealth",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                45,
+                DEPLOY_SHIELD_FERNANDO_CLASS,
+                "r_nToweringBarrierHealth",
+                NetPropertyType::Int,
+                1,
+            ),
+        ])
+        .expect("Hermetic TgDeploy_ShieldFernando ClassNetCacheView")
+}
+
+fn hermetic_rep_info_deployable_view() -> ClassNetCacheView {
+    ClassNetCacheView::new(REP_INFO_DEPLOYABLE_CLASS, 45)
+        .with_fields([
+            hermetic_prop(
+                26,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_nDeployableOverlayDisplayMask",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                31,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_ApproxLocation",
+                NetPropertyType::Struct(NetStructKind::Vector),
+                1,
+            ),
+            hermetic_prop(
+                36,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_InstigatorInfo",
+                NetPropertyType::Object,
+                1,
+            ),
+            hermetic_prop(
+                37,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_DeployableOwner",
+                NetPropertyType::Object,
+                1,
+            ),
+            hermetic_prop(
+                38,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_fLifespanSync",
+                NetPropertyType::Float,
+                1,
+            ),
+            hermetic_prop(
+                39,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_fLifespanInitial",
+                NetPropertyType::Float,
+                1,
+            ),
+            hermetic_prop(
+                40,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_nUniqueDeployableId",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                41,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_nDeployableId",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                43,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_nHealthMaximum",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                44,
+                REP_INFO_DEPLOYABLE_CLASS,
+                "r_nHealthCurrent",
+                NetPropertyType::Int,
+                1,
+            ),
+        ])
+        .expect("Hermetic TgRepInfo_Deployable ClassNetCacheView")
 }
 
 fn lookup_rep_index(cache: &ClassNetCacheView, field_name: &str) -> Result<u32> {
@@ -2712,10 +2996,26 @@ pub struct ReplicationSession {
     pub flame_lance_firing: bool,
     pub flame_lance_ammo: i32,
     pub flame_lance_shots_received: u64,
+    pub flame_lance_ammo_req_ids: VecDeque<i32>,
+    pub flame_lance_impact_req_ids: VecDeque<i32>,
+    pub flame_lance_stop_time_secs: Option<f32>,
+    pub flame_lance_ammo_at_stop: i32,
+    pub flame_lance_regen_accum: f32,
+    pub last_combat_tick_secs: Option<f32>,
+    pub fireball_hit_request_ids: VecDeque<i32>,
     pub archway_damage_dealt: f32,
     pub purchased_items: Vec<(i32, i32, i32)>,
     pub shield_barrier: Option<ShieldBarrier>,
+    pub active_shield_channels: Option<(u32, u32, u32)>,
+    pub next_dynamic_channel_index: u32,
+    pub next_unique_deployable_id: i32,
+    pub dynamic_channel_sequences: HashMap<u32, u32>,
     pub immortal_active: bool,
+    pub immortal_expires_at_secs: Option<f32>,
+    pub ultimate_charge: i32,
+    pub required_ultimate_charge: i32,
+    pub ult_passive_accum: f32,
+    pub ult_damage_accum: f32,
     pub zoom_factor: f32,
     pub afk_enabled: bool,
     pub client_ping: i32,
@@ -2788,10 +3088,26 @@ impl ReplicationSession {
             flame_lance_firing: false,
             flame_lance_ammo: FLAME_LANCE_MAX_AMMO,
             flame_lance_shots_received: 0,
+            flame_lance_ammo_req_ids: VecDeque::with_capacity(32),
+            flame_lance_impact_req_ids: VecDeque::with_capacity(32),
+            flame_lance_stop_time_secs: None,
+            flame_lance_ammo_at_stop: FLAME_LANCE_MAX_AMMO,
+            flame_lance_regen_accum: 0.0,
+            last_combat_tick_secs: None,
+            fireball_hit_request_ids: VecDeque::with_capacity(32),
             archway_damage_dealt: 0.0,
             purchased_items: Vec::new(),
             shield_barrier: None,
+            active_shield_channels: None,
+            next_dynamic_channel_index: DYNAMIC_CHANNEL_MIN,
+            next_unique_deployable_id: INITIAL_UNIQUE_DEPLOYABLE_ID,
+            dynamic_channel_sequences: HashMap::new(),
             immortal_active: false,
+            immortal_expires_at_secs: None,
+            ultimate_charge: DEFAULT_REQUIRED_ULTIMATE_CHARGE,
+            required_ultimate_charge: DEFAULT_REQUIRED_ULTIMATE_CHARGE,
+            ult_passive_accum: 0.0,
+            ult_damage_accum: 0.0,
             zoom_factor: 1.0,
             afk_enabled: false,
             client_ping: 0,
@@ -2919,6 +3235,56 @@ impl ReplicationSession {
         let seq = self.gri_sequence;
         self.gri_sequence = (self.gri_sequence + 1) % MAX_CHSEQUENCE;
         seq
+    }
+
+    /// Allocates a fresh dynamic actor channel index in `90..900` (disjoint from `3..89`),
+    /// wrapping cleanly and initializing its reliable sequence counter at `1`.
+    fn allocate_dynamic_channel(&mut self) -> u32 {
+        let ch = if (DYNAMIC_CHANNEL_MIN..DYNAMIC_CHANNEL_MAX_EXCL)
+            .contains(&self.next_dynamic_channel_index)
+        {
+            self.next_dynamic_channel_index
+        } else {
+            DYNAMIC_CHANNEL_MIN
+        };
+        let next = ch + 1;
+        self.next_dynamic_channel_index = if next >= DYNAMIC_CHANNEL_MAX_EXCL {
+            DYNAMIC_CHANNEL_MIN
+        } else {
+            next
+        };
+        self.dynamic_channel_sequences.insert(ch, 1);
+        ch
+    }
+
+    /// Allocates the next 10-bit reliable `ChSequence` for a dynamic deployable channel.
+    fn next_dynamic_channel_seq(&mut self, ch_index: u32) -> u32 {
+        let entry = self.dynamic_channel_sequences.entry(ch_index).or_insert(1);
+        let seq = *entry;
+        *entry = (*entry + 1) % MAX_CHSEQUENCE;
+        seq
+    }
+
+    /// Encodes a reliable empty actor-channel `CLOSE` bunch (`b_close = true`) and purges
+    /// the channel's sequence entry so `dynamic_channel_sequences` stays bounded (`PSL-INV-008`).
+    fn encode_actor_channel_close_bunch(&mut self, ch_index: u32) -> Bunch {
+        let seq = self.next_dynamic_channel_seq(ch_index);
+        self.dynamic_channel_sequences.remove(&ch_index);
+        Bunch::with_bits(
+            BunchHeader {
+                ch_index,
+                ch_type: Ue3ChannelType::Actor,
+                flags: BunchFlags {
+                    b_open: false,
+                    b_close: true,
+                    b_reliable: true,
+                    b_partial: false,
+                },
+                ch_sequence: seq,
+            },
+            0,
+            Vec::new(),
+        )
     }
 
     /// Returns the monotonic server match timestamp in seconds (`StartTime + elapsed`).
@@ -3710,6 +4076,18 @@ impl ReplicationSession {
                 prop_item(pri_cache, "r_nHealthCurrent", 0, NetValue::Int(hp))?,
                 prop_item(pri_cache, "r_nPowerMaximum", 0, NetValue::Int(100))?,
                 prop_item(pri_cache, "r_nPowerCurrent", 0, NetValue::Int(100))?,
+                prop_item(
+                    pri_cache,
+                    "r_nRequiredUltimateCharge",
+                    0,
+                    NetValue::Int(self.required_ultimate_charge),
+                )?,
+                prop_item(
+                    pri_cache,
+                    "r_nUltimateCharge",
+                    0,
+                    NetValue::Int(self.ultimate_charge),
+                )?,
                 prop_item(
                     pri_cache,
                     "r_nPacingType",
@@ -4522,6 +4900,311 @@ impl ReplicationSession {
         Ok(vec![bunch])
     }
 
+    fn push_bounded_req_id(queue: &mut VecDeque<i32>, id: i32) {
+        if queue.len() >= 32 {
+            queue.pop_front();
+        }
+        queue.push_back(id);
+    }
+
+    fn archway_target_hitbox(&self) -> TargetHitbox {
+        const PAWN_RADIUS_UU: f32 = 45.0;
+        const PAWN_HEIGHT_UU: f32 = 180.0;
+        let target_base = [
+            self.archway_pawn.location.x,
+            self.archway_pawn.location.y,
+            self.archway_pawn.location.z - PAWN_HEIGHT_UU * 0.5,
+        ];
+        TargetHitbox::new_normalized(
+            ChampionId::Fernando,
+            CylinderHitbox::new(target_base, PAWN_RADIUS_UU, PAWN_HEIGHT_UU),
+            HeadHitbox::new(
+                [
+                    self.archway_pawn.location.x,
+                    self.archway_pawn.location.y,
+                    self.archway_pawn.location.z + PAWN_HEIGHT_UU * 0.35,
+                ],
+                22.0,
+            ),
+        )
+    }
+
+    /// Applies combat damage to the archway Fernando (`ch=4`, `ch=61`), emitting both `Health`
+    /// and `r_CurrentPropValues[19]` on `ch=4`, `r_nHealthCurrent` on `ch=61`, and queueing a
+    /// `COMBAT_MESSAGE` `CMarshal` packet on Channel 0.
+    pub fn apply_archway_combat_damage(
+        &mut self,
+        schemas: &ActorReplicationSchemas,
+        damage: f32,
+        device_id: u32,
+    ) -> Result<Vec<Bunch>> {
+        if damage <= 0.0 {
+            return Ok(Vec::new());
+        }
+        self.archway_damage_dealt += damage;
+        let raw_next = self.archway_pawn.health - damage;
+        if raw_next <= 0.0 {
+            self.archway_pawn.health = self.archway_pawn.max_health;
+            tracing::info!(
+                "💀 Archway Fernando defeated (total_dmg={:.1}); respawned at {:.0} HP",
+                self.archway_damage_dealt,
+                self.archway_pawn.health
+            );
+        } else {
+            self.archway_pawn.health = raw_next;
+        }
+        let new_hp = self.archway_pawn.health.round() as i32;
+
+        let pawn_cache = &schemas.pawn_fernando;
+        let ch4_seq = self.next_pawn_seq();
+        let ch4_bunch = ActorBunchCodec::encode_to_bunch(
+            PLAYER_PAWN_CHANNEL_INDEX,
+            ch4_seq,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(pawn_cache, "Health", 0, NetValue::Int(new_hp))?,
+                    prop_item(
+                        pawn_cache,
+                        "r_CurrentPropValues",
+                        19,
+                        NetValue::Float(self.archway_pawn.health),
+                    )?,
+                ],
+            },
+        )?;
+
+        let pri_cache = &schemas.rep_info_player;
+        let ch61_seq = self.next_bot_pri_seq();
+        let ch61_bunch = ActorBunchCodec::encode_to_bunch(
+            BOT_PRI_CHANNEL_INDEX,
+            ch61_seq,
+            true,
+            pri_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![prop_item(
+                    pri_cache,
+                    "r_nHealthCurrent",
+                    0,
+                    NetValue::Int(new_hp),
+                )?],
+            },
+        )?;
+
+        let combat_bytes = encode_combat_message_marshal(&CombatMessagePayload::hit(
+            self.pawn.location.x.round() as i16,
+            self.pawn.location.y.round() as i16,
+            PLAYER_FERNANDO_PAWN_ID as i16,
+            ARCHWAY_FERNANDO_PAWN_ID as i16,
+            damage.round() as i16,
+            device_id,
+        ));
+        self.pending_control_messages
+            .push(ControlMessage::MarshalPackage {
+                total_size: Some(combat_bytes.len() as u32),
+                chunk: combat_bytes,
+            });
+
+        let mut replies = vec![ch4_bunch, ch61_bunch];
+        if !self.immortal_active && self.ultimate_charge < self.required_ultimate_charge {
+            self.ult_damage_accum += damage;
+            let gained = (self.ult_damage_accum / 100.0).floor() as i32;
+            if gained > 0 {
+                self.ult_damage_accum -= (gained as f32) * 100.0;
+                let old_ult = self.ultimate_charge;
+                self.ultimate_charge =
+                    (self.ultimate_charge + gained).min(self.required_ultimate_charge);
+                if self.ultimate_charge >= self.required_ultimate_charge {
+                    self.ult_damage_accum = 0.0;
+                }
+                if self.ultimate_charge != old_ult {
+                    replies.push(self.encode_local_pri_ult_charge_bunch(schemas)?);
+                }
+            }
+        }
+
+        Ok(replies)
+    }
+
+    fn encode_local_pri_ult_charge_bunch(
+        &mut self,
+        schemas: &ActorReplicationSchemas,
+    ) -> Result<Bunch> {
+        let pri_cache = &schemas.rep_info_player;
+        let seq = self.next_pri_seq();
+        ActorBunchCodec::encode_to_bunch(
+            PRI_CHANNEL_INDEX,
+            seq,
+            true,
+            pri_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![prop_item(
+                    pri_cache,
+                    "r_nUltimateCharge",
+                    0,
+                    NetValue::Int(self.ultimate_charge),
+                )?],
+            },
+        )
+        .map_err(Into::into)
+    }
+
+    fn encode_immortal_end_bunch(&mut self, schemas: &ActorReplicationSchemas) -> Result<Bunch> {
+        let pawn_cache = &schemas.pawn_fernando;
+        let seq = self.next_playable_pawn_seq();
+        ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            seq,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(
+                        pawn_cache,
+                        "GroundSpeed",
+                        0,
+                        NetValue::Float(FERNANDO_DEFAULT_GROUND_SPEED),
+                    )?,
+                    prop_item(
+                        pawn_cache,
+                        "r_ReplicatedDeviceState",
+                        FERNANDO_IMMORTAL_DEVICE_SLOT,
+                        NetValue::Enum(RDS_INACTIVE),
+                    )?,
+                    prop_item(pawn_cache, "r_bIsCCImmune", 0, NetValue::Bool(false))?,
+                ],
+            },
+        )
+        .map_err(Into::into)
+    }
+
+    fn encode_flame_lance_ammo_bunches(
+        &mut self,
+        schemas: &ActorReplicationSchemas,
+    ) -> Result<Vec<Bunch>> {
+        let dev_cache = &schemas.device_fernando_inhand;
+        let pawn_cache = &schemas.pawn_fernando;
+        let dev_seq = self.next_flame_lance_seq();
+        let pawn_seq = self.next_playable_pawn_seq();
+        Ok(vec![
+            ActorBunchCodec::encode_to_bunch(
+                FLAME_LANCE_CHANNEL_INDEX,
+                dev_seq,
+                true,
+                dev_cache,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![prop_item(
+                        dev_cache,
+                        "r_nAmmoClipCount",
+                        0,
+                        NetValue::Int(self.flame_lance_ammo),
+                    )?],
+                },
+            )?,
+            ActorBunchCodec::encode_to_bunch(
+                PLAYABLE_PAWN_CHANNEL_INDEX,
+                pawn_seq,
+                true,
+                pawn_cache,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![prop_item(
+                        pawn_cache,
+                        "r_nInHandCurrentAmmo",
+                        0,
+                        NetValue::Int(self.flame_lance_ammo),
+                    )?],
+                },
+            )?,
+        ])
+    }
+
+    /// Advances server-authoritative combat timers (E Immortal 4.0s expiry, passive ultimate
+    /// recharge `+1` every `2.0s`, and Flame Lance delayed ammo regen after `0.55s` post-stop
+    /// at `100.0` ammo/sec) and emits replication bunches on state changes.
+    pub fn tick_combat(
+        &mut self,
+        now_secs: f32,
+        schemas: &ActorReplicationSchemas,
+    ) -> Result<Vec<Bunch>> {
+        let prev_tick = self.last_combat_tick_secs;
+        let mut replies = Vec::new();
+
+        // 1. E Immortal expiry (4.0s duration)
+        let mut immortal_expired_at: Option<f32> = None;
+        if self.immortal_active
+            && self
+                .immortal_expires_at_secs
+                .is_some_and(|exp| now_secs >= exp)
+        {
+            immortal_expired_at = self.immortal_expires_at_secs.take();
+            self.immortal_active = false;
+            replies.push(self.encode_immortal_end_bunch(schemas)?);
+        }
+
+        // 2. Passive ultimate recharge (+1 every 2.0s while not Immortal and below required)
+        if !self.immortal_active && self.ultimate_charge < self.required_ultimate_charge {
+            let base_t = match (prev_tick, immortal_expired_at) {
+                (Some(p), Some(exp)) => Some(p.max(exp)),
+                (None, Some(exp)) => Some(exp),
+                (Some(p), None) => Some(p),
+                (None, None) => None,
+            };
+            if let Some(prev) = base_t {
+                let dt = (now_secs - prev).max(0.0);
+                self.ult_passive_accum += dt;
+                let gained = (self.ult_passive_accum / 2.0).floor() as i32;
+                if gained > 0 {
+                    self.ult_passive_accum -= (gained as f32) * 2.0;
+                    let old_ult = self.ultimate_charge;
+                    self.ultimate_charge =
+                        (self.ultimate_charge + gained).min(self.required_ultimate_charge);
+                    if self.ultimate_charge >= self.required_ultimate_charge {
+                        self.ult_passive_accum = 0.0;
+                    }
+                    if self.ultimate_charge != old_ult {
+                        replies.push(self.encode_local_pri_ult_charge_bunch(schemas)?);
+                    }
+                }
+            }
+        }
+
+        // 3. Flame Lance delayed ammo regen (0.55s post-stop, 100.0 ammo/sec)
+        if !self.flame_lance_firing && self.flame_lance_ammo < FLAME_LANCE_MAX_AMMO {
+            if let Some(stop_secs) = self.flame_lance_stop_time_secs {
+                let regen_start = stop_secs + 0.55;
+                if now_secs > regen_start {
+                    let prev = prev_tick.unwrap_or(regen_start).max(regen_start);
+                    let dt = (now_secs - prev).max(0.0);
+                    self.flame_lance_regen_accum += 100.0 * dt;
+                    let whole = self.flame_lance_regen_accum.floor() as i32;
+                    if whole > 0 {
+                        self.flame_lance_regen_accum -= whole as f32;
+                        let old_ammo = self.flame_lance_ammo;
+                        self.flame_lance_ammo =
+                            (self.flame_lance_ammo + whole).min(FLAME_LANCE_MAX_AMMO);
+                        if self.flame_lance_ammo >= FLAME_LANCE_MAX_AMMO {
+                            self.flame_lance_stop_time_secs = None;
+                            self.flame_lance_regen_accum = 0.0;
+                        }
+                        if self.flame_lance_ammo != old_ammo {
+                            replies.extend(self.encode_flame_lance_ammo_bunches(schemas)?);
+                        }
+                    }
+                }
+            }
+        }
+
+        self.last_combat_tick_secs = Some(now_secs);
+        Ok(replies)
+    }
+
     fn handle_flame_lance_fire(
         &mut self,
         rpc_name: &str,
@@ -4529,9 +5212,14 @@ impl ReplicationSession {
         schemas: &ActorReplicationSchemas,
         world: &WorldCollisionScene,
     ) -> Result<Vec<Bunch>> {
-        self.flame_lance_firing = true;
-        self.flame_lance_shots_received = self.flame_lance_shots_received.saturating_add(1);
-        self.flame_lance_ammo = (self.flame_lance_ammo - 1).max(0);
+        let req_id = match find_rpc_param(params, "ClientFireRequestId") {
+            Some(NetValue::Int(id)) => Some(*id),
+            _ => None,
+        };
+        let is_impact_rpc = matches!(
+            rpc_name,
+            "ServerInstantFireSingleImpact" | "ServerInstantFire"
+        );
 
         let attacker_loc = match find_rpc_param(params, "MovementClientLoc") {
             Some(NetValue::Vector(loc)) => *loc,
@@ -4570,133 +5258,111 @@ impl ReplicationSession {
             },
         };
 
-        let target_loc = [
-            self.archway_pawn.location.x,
-            self.archway_pawn.location.y,
-            self.archway_pawn.location.z,
-        ];
-        let attack = world.evaluate_flame_lance_attack(
-            attacker_loc,
-            yaw_units,
-            target_loc,
-            ChampionId::Fernando,
-        );
-
-        tracing::info!(
-            "🔥 C->S ch=48 {} shot #{} loc={:?} yaw={} ammo={} struck={} occluded={} dmg={:.1}",
-            rpc_name,
-            self.flame_lance_shots_received,
-            attacker_loc,
-            yaw_units,
-            self.flame_lance_ammo,
-            attack.struck,
-            attack.occluded,
-            attack.damage
-        );
-
         let mut replies = Vec::with_capacity(4);
-        let pawn_cache = &schemas.pawn_fernando;
-        let ch5_seq = self.next_playable_pawn_seq();
-        replies.push(ActorBunchCodec::encode_to_bunch(
-            PLAYABLE_PAWN_CHANNEL_INDEX,
-            ch5_seq,
-            true,
-            pawn_cache,
-            &ActorBunch {
-                open_header: None,
-                items: vec![
-                    prop_item(
-                        pawn_cache,
-                        "r_ReplicatedDeviceState",
-                        EQP_AUTO as u8,
-                        NetValue::Enum(RDS_FIRING),
-                    )?,
-                    prop_item(
-                        pawn_cache,
-                        "r_nInHandCurrentAmmo",
-                        0,
-                        NetValue::Int(self.flame_lance_ammo),
-                    )?,
-                ],
-            },
-        )?);
+        if !is_impact_rpc {
+            self.flame_lance_firing = true;
+            self.flame_lance_stop_time_secs = None;
+            self.flame_lance_regen_accum = 0.0;
+            self.flame_lance_shots_received = self.flame_lance_shots_received.saturating_add(1);
 
-        let dev_cache = &schemas.device_fernando_inhand;
-        let ch48_seq = self.next_flame_lance_seq();
-        replies.push(ActorBunchCodec::encode_to_bunch(
-            FLAME_LANCE_CHANNEL_INDEX,
-            ch48_seq,
-            true,
-            dev_cache,
-            &ActorBunch {
-                open_header: None,
-                items: vec![prop_item(
+            let should_decrement_ammo = match req_id {
+                Some(id) if self.flame_lance_ammo_req_ids.contains(&id) => false,
+                Some(id) => {
+                    Self::push_bounded_req_id(&mut self.flame_lance_ammo_req_ids, id);
+                    true
+                }
+                None => true,
+            };
+            if should_decrement_ammo {
+                self.flame_lance_ammo = (self.flame_lance_ammo - 2).max(0);
+                let pawn_cache = &schemas.pawn_fernando;
+                let ch5_seq = self.next_playable_pawn_seq();
+                replies.push(ActorBunchCodec::encode_to_bunch(
+                    PLAYABLE_PAWN_CHANNEL_INDEX,
+                    ch5_seq,
+                    true,
+                    pawn_cache,
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![
+                            prop_item(
+                                pawn_cache,
+                                "r_ReplicatedDeviceState",
+                                EQP_AUTO as u8,
+                                NetValue::Enum(RDS_FIRING),
+                            )?,
+                            prop_item(
+                                pawn_cache,
+                                "r_nInHandCurrentAmmo",
+                                0,
+                                NetValue::Int(self.flame_lance_ammo),
+                            )?,
+                        ],
+                    },
+                )?);
+
+                let dev_cache = &schemas.device_fernando_inhand;
+                let ch48_seq = self.next_flame_lance_seq();
+                replies.push(ActorBunchCodec::encode_to_bunch(
+                    FLAME_LANCE_CHANNEL_INDEX,
+                    ch48_seq,
+                    true,
                     dev_cache,
-                    "r_nAmmoClipCount",
-                    0,
-                    NetValue::Int(self.flame_lance_ammo),
-                )?],
-            },
-        )?);
-
-        if attack.struck && attack.damage > 0.0 {
-            self.archway_damage_dealt += attack.damage;
-            let raw_next = self.archway_pawn.health - attack.damage;
-            if raw_next <= 0.0 {
-                self.archway_pawn.health = self.archway_pawn.max_health;
-                tracing::info!(
-                    "💀 Archway Fernando defeated (total_dmg={:.1}); respawned at {:.0} HP",
-                    self.archway_damage_dealt,
-                    self.archway_pawn.health
-                );
-            } else {
-                self.archway_pawn.health = raw_next;
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![prop_item(
+                            dev_cache,
+                            "r_nAmmoClipCount",
+                            0,
+                            NetValue::Int(self.flame_lance_ammo),
+                        )?],
+                    },
+                )?);
             }
-            let new_hp = self.archway_pawn.health.round() as i32;
+        }
 
-            let ch4_seq = self.next_pawn_seq();
-            replies.push(ActorBunchCodec::encode_to_bunch(
-                PLAYER_PAWN_CHANNEL_INDEX,
-                ch4_seq,
-                true,
-                pawn_cache,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![prop_item(pawn_cache, "Health", 0, NetValue::Int(new_hp))?],
-                },
-            )?);
+        let should_eval_impact = (is_impact_rpc || sx.is_some())
+            && match req_id {
+                Some(id) if self.flame_lance_impact_req_ids.contains(&id) => false,
+                Some(id) => {
+                    Self::push_bounded_req_id(&mut self.flame_lance_impact_req_ids, id);
+                    true
+                }
+                None => true,
+            };
 
-            let pri_cache = &schemas.rep_info_player;
-            let ch61_seq = self.next_bot_pri_seq();
-            replies.push(ActorBunchCodec::encode_to_bunch(
-                BOT_PRI_CHANNEL_INDEX,
-                ch61_seq,
-                true,
-                pri_cache,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![prop_item(
-                        pri_cache,
-                        "r_nHealthCurrent",
-                        0,
-                        NetValue::Int(new_hp),
-                    )?],
-                },
-            )?);
+        if should_eval_impact {
+            let target_loc = [
+                self.archway_pawn.location.x,
+                self.archway_pawn.location.y,
+                self.archway_pawn.location.z,
+            ];
+            let attack = world.evaluate_flame_lance_attack(
+                attacker_loc,
+                yaw_units,
+                target_loc,
+                ChampionId::Fernando,
+            );
 
-            let tick = (self.current_server_timestamp() * 1000.0) as u32;
-            let combat_bytes = encode_combat_message_marshal(&CombatMessagePayload::hit(
-                tick,
-                PLAYER_FERNANDO_PAWN_ID as u32,
-                ARCHWAY_FERNANDO_PAWN_ID as u32,
-                attack.damage.round() as i32,
-                DEVICE_FERNANDO_FLAME_LANCE,
-            ));
-            self.pending_control_messages
-                .push(ControlMessage::MarshalPackage {
-                    total_size: Some(combat_bytes.len() as u32),
-                    chunk: combat_bytes,
-                });
+            tracing::info!(
+                "🔥 C->S ch=48 {} shot #{} loc={:?} yaw={} ammo={} struck={} occluded={} dmg={:.1}",
+                rpc_name,
+                self.flame_lance_shots_received,
+                attacker_loc,
+                yaw_units,
+                self.flame_lance_ammo,
+                attack.struck,
+                attack.occluded,
+                attack.damage
+            );
+
+            if attack.struck && attack.damage > 0.0 {
+                replies.extend(self.apply_archway_combat_damage(
+                    schemas,
+                    attack.damage,
+                    DEVICE_FERNANDO_FLAME_LANCE,
+                )?);
+            }
         }
 
         Ok(replies)
@@ -4755,125 +5421,191 @@ impl ReplicationSession {
             }
             (10774, "ServerStartReload") => self.handle_flame_lance_reload(schemas),
             (10774, "ServerValidateDelayedRegenAmmoTransaction") => {
-                tracing::debug!(
-                    "C->S ch={} ServerValidateDelayedRegenAmmoTransaction",
-                    ch_index
-                );
-                Ok(Vec::new())
-            }
-            // Fireball (11481)
-            (11481, "ServerStartFire" | "ServerProjectileFire" | "ServerAckProjectileSpawn") => {
-                let mut replies = vec![self.encode_client_start_cooldown(ch_index, schemas, 7.0)?];
-                if rpc_name != "ServerAckProjectileSpawn" {
-                    let origin = [
-                        self.pawn.location.x,
-                        self.pawn.location.y,
-                        self.pawn.location.z,
-                    ];
-                    let yaw_rad =
-                        (self.pawn.rotation.yaw as f32) * (std::f32::consts::TAU / 65536.0);
-                    let dir = [yaw_rad.cos(), yaw_rad.sin(), 0.0];
-                    const PAWN_RADIUS_UU: f32 = 45.0;
-                    const PAWN_HEIGHT_UU: f32 = 180.0;
-                    let target_base = [
-                        self.archway_pawn.location.x,
-                        self.archway_pawn.location.y,
-                        self.archway_pawn.location.z - PAWN_HEIGHT_UU * 0.5,
-                    ];
-                    let target_hitbox = TargetHitbox::new_normalized(
-                        ChampionId::Fernando,
-                        CylinderHitbox::new(target_base, PAWN_RADIUS_UU, PAWN_HEIGHT_UU),
-                        HeadHitbox::new(
-                            [
-                                self.archway_pawn.location.x,
-                                self.archway_pawn.location.y,
-                                self.archway_pawn.location.z + PAWN_HEIGHT_UU * 0.35,
-                            ],
-                            22.0,
-                        ),
-                    );
-                    let hits =
-                        evaluate_fireball_sweep(origin, dir, 4000.0, &[target_hitbox], 450.0);
-                    if let Some((_idx, damage, _res)) = hits.first().copied() {
-                        self.archway_damage_dealt += damage;
-                        let raw_next = self.archway_pawn.health - damage;
-                        self.archway_pawn.health = if raw_next <= 0.0 {
-                            self.archway_pawn.max_health
-                        } else {
-                            raw_next
-                        };
-                        let new_hp = self.archway_pawn.health.round() as i32;
-                        let pawn_cache = &schemas.pawn_fernando;
-                        let ch4_seq = self.next_pawn_seq();
-                        replies.push(ActorBunchCodec::encode_to_bunch(
-                            PLAYER_PAWN_CHANNEL_INDEX,
-                            ch4_seq,
-                            true,
-                            pawn_cache,
-                            &ActorBunch {
-                                open_header: None,
-                                items: vec![prop_item(
-                                    pawn_cache,
-                                    "Health",
-                                    0,
-                                    NetValue::Int(new_hp),
-                                )?],
-                            },
-                        )?);
-                        let tick = (self.current_server_timestamp() * 1000.0) as u32;
-                        let combat_bytes =
-                            encode_combat_message_marshal(&CombatMessagePayload::hit(
-                                tick,
-                                PLAYER_FERNANDO_PAWN_ID as u32,
-                                ARCHWAY_FERNANDO_PAWN_ID as u32,
-                                damage.round() as i32,
-                                11481,
-                            ));
-                        self.pending_control_messages
-                            .push(ControlMessage::MarshalPackage {
-                                total_size: Some(combat_bytes.len() as u32),
-                                chunk: combat_bytes,
-                            });
+                let tx_id = match find_rpc_param(params, "nTransactionID") {
+                    Some(NetValue::Int(v)) => *v,
+                    _ => 0,
+                };
+                let requested = match find_rpc_param(params, "nAmmoChanged") {
+                    Some(NetValue::Int(v)) => *v,
+                    _ => 0,
+                };
+                let initiate = match find_rpc_param(params, "bInitiateNewTransactionForRegen") {
+                    Some(NetValue::Bool(v)) => *v,
+                    _ => false,
+                };
+                let validated = if self.flame_lance_firing {
+                    0
+                } else {
+                    let max_regen = (FLAME_LANCE_MAX_AMMO - self.flame_lance_ammo_at_stop).max(0);
+                    let validated = requested.clamp(0, max_regen);
+                    let candidate =
+                        (self.flame_lance_ammo_at_stop + validated).min(FLAME_LANCE_MAX_AMMO);
+                    self.flame_lance_ammo = self.flame_lance_ammo.max(candidate);
+                    if self.flame_lance_ammo >= FLAME_LANCE_MAX_AMMO {
+                        self.flame_lance_stop_time_secs = None;
+                        self.flame_lance_regen_accum = 0.0;
                     }
+                    if initiate {
+                        self.flame_lance_ammo_at_stop = self.flame_lance_ammo;
+                    }
+                    validated
+                };
+                tracing::debug!(
+                    "C->S ch={} ServerValidateDelayedRegenAmmoTransaction tx={} req={} init={} firing={} -> validated={} ammo={}",
+                    ch_index,
+                    tx_id,
+                    requested,
+                    initiate,
+                    self.flame_lance_firing,
+                    validated,
+                    self.flame_lance_ammo
+                );
+                let dev_cache = &schemas.device_fernando_inhand;
+                let seq = self.next_flame_lance_seq();
+                let resp_bunch = ActorBunchCodec::encode_to_bunch(
+                    FLAME_LANCE_CHANNEL_INDEX,
+                    seq,
+                    true,
+                    dev_cache,
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![rpc_item(
+                            dev_cache,
+                            "ClientValidateDelayedRegenAmmoResponse",
+                            vec![
+                                rpc_param("nTransactionID", Some(vec![NetValue::Int(tx_id)])),
+                                rpc_param("nAmmoChanged", Some(vec![NetValue::Int(validated)])),
+                            ],
+                        )?],
+                    },
+                )?;
+                let mut replies = vec![resp_bunch];
+                if !self.flame_lance_firing {
+                    replies.extend(self.encode_flame_lance_ammo_bunches(schemas)?);
                 }
                 Ok(replies)
             }
-            // Charge (10289)
-            (10289, "ServerStartFire") => Ok(vec![
-                self.encode_client_start_cooldown(ch_index, schemas, 10.0)?
+            // Fireball (11481)
+            (11481, "ServerStartFire") => Ok(Vec::new()),
+            (11481, "ServerProjectileFire") => Ok(vec![
+                self.encode_client_start_cooldown(ch_index, schemas, 7.0)?,
             ]),
+            (11481, "ServerAckProjectileSpawn") => Ok(Vec::new()),
+            (11481, "ServerQueueProjectileExplode") => {
+                let req_id = match find_rpc_param(params, "ClientFireRequestId") {
+                    Some(NetValue::Int(id)) => Some(*id),
+                    _ => None,
+                };
+                let hit_archway = matches!(
+                    find_rpc_param(params, "Other"),
+                    Some(NetValue::Object(ObjectRef::DynamicChannel(ch)))
+                        if *ch == PLAYER_PAWN_CHANNEL_INDEX
+                );
+                if !hit_archway {
+                    return Ok(Vec::new());
+                }
+                if let Some(id) = req_id {
+                    if self.fireball_hit_request_ids.contains(&id) {
+                        return Ok(Vec::new());
+                    }
+                    Self::push_bounded_req_id(&mut self.fireball_hit_request_ids, id);
+                }
+                self.apply_archway_combat_damage(schemas, 450.0, 11481)
+            }
+            // Charge (10289)
+            (10289, "ServerStartFire") => {
+                let mut replies =
+                    vec![self.encode_client_start_cooldown(ch_index, schemas, 10.0)?];
+                let sx = match find_rpc_param(params, "StartTraceX") {
+                    Some(NetValue::Float(v)) => Some(*v),
+                    _ => None,
+                };
+                let sy = match find_rpc_param(params, "StartTraceY") {
+                    Some(NetValue::Float(v)) => Some(*v),
+                    _ => None,
+                };
+                let sz = match find_rpc_param(params, "StartTraceZ") {
+                    Some(NetValue::Float(v)) => Some(*v),
+                    _ => None,
+                };
+                let ex = match find_rpc_param(params, "EndTraceX") {
+                    Some(NetValue::Float(v)) => Some(*v),
+                    _ => None,
+                };
+                let ey = match find_rpc_param(params, "EndTraceY") {
+                    Some(NetValue::Float(v)) => Some(*v),
+                    _ => None,
+                };
+                let ez = match find_rpc_param(params, "EndTraceZ") {
+                    Some(NetValue::Float(v)) => Some(*v),
+                    _ => None,
+                };
+                let (origin, dir, max_distance) = match (sx, sy, sz, ex, ey, ez) {
+                    (Some(sx), Some(sy), Some(sz), Some(ex), Some(ey), Some(ez)) => {
+                        let delta = [ex - sx, ey - sy, ez - sz];
+                        let len = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2])
+                            .sqrt();
+                        if len > 1e-4 {
+                            ([sx, sy, sz], delta, len)
+                        } else {
+                            let origin = match find_rpc_param(params, "MovementClientLoc") {
+                                Some(NetValue::Vector(loc)) => *loc,
+                                _ => [
+                                    self.pawn.location.x,
+                                    self.pawn.location.y,
+                                    self.pawn.location.z,
+                                ],
+                            };
+                            let yaw_rad = (self.pawn.rotation.yaw as f32)
+                                * (std::f32::consts::TAU / 65536.0);
+                            (origin, [yaw_rad.cos(), yaw_rad.sin(), 0.0], 1000.0)
+                        }
+                    }
+                    _ => {
+                        let origin = match find_rpc_param(params, "MovementClientLoc") {
+                            Some(NetValue::Vector(loc)) => *loc,
+                            _ => [
+                                self.pawn.location.x,
+                                self.pawn.location.y,
+                                self.pawn.location.z,
+                            ],
+                        };
+                        let yaw_rad =
+                            (self.pawn.rotation.yaw as f32) * (std::f32::consts::TAU / 65536.0);
+                        (origin, [yaw_rad.cos(), yaw_rad.sin(), 0.0], 1000.0)
+                    }
+                };
+                let target_hitbox = self.archway_target_hitbox();
+                let res =
+                    evaluate_charge_sweep(origin, dir, max_distance, 45.0, &[target_hitbox]);
+                if res.struck_target_index.is_some() && res.damage > 0.0 {
+                    replies.extend(self.apply_archway_combat_damage(
+                        schemas,
+                        res.damage,
+                        10289,
+                    )?);
+                }
+                Ok(replies)
+            }
             // Shield (11059)
-            (11059, "ServerStartFire") => {
-                let yaw_rad = (self.pawn.rotation.yaw as f32) * (std::f32::consts::TAU / 65536.0);
-                let forward = [yaw_rad.cos(), yaw_rad.sin(), 0.0];
-                let center = [
-                    self.pawn.location.x + forward[0] * 120.0,
-                    self.pawn.location.y + forward[1] * 120.0,
-                    self.pawn.location.z,
-                ];
-                self.shield_barrier = ShieldBarrier::new_fernando(center, forward);
-                Ok(vec![
-                    self.encode_client_start_cooldown(ch_index, schemas, 0.5)?
-                ])
-            }
-            (11059, "OnCanceled") => {
-                self.shield_barrier = None;
-                Ok(vec![
-                    self.encode_client_start_cooldown(ch_index, schemas, 0.5)?
-                ])
-            }
+            (11059, "ServerStartFire") => self.handle_shield_start(ch_index, schemas),
+            (
+                11059,
+                "OnCanceled"
+                | "InterruptFiringServerOnly"
+                | "InterruptFiring"
+                | "ServerStopFire"
+                | "ServerForceStopFire",
+            ) => self.handle_shield_teardown(ch_index, schemas),
             // Immortal (13008)
-            (13008, "ServerStartFire") => {
-                self.immortal_active = true;
-                Ok(vec![
-                    self.encode_client_start_cooldown(ch_index, schemas, 0.5)?
-                ])
-            }
+            (13008, "ServerStartFire") => self.handle_immortal_start(schemas),
             (13008, "OnCanceled") => {
+                if !self.immortal_active {
+                    return Ok(Vec::new());
+                }
                 self.immortal_active = false;
-                Ok(vec![
-                    self.encode_client_start_cooldown(ch_index, schemas, 0.5)?
-                ])
+                self.immortal_expires_at_secs = None;
+                Ok(vec![self.encode_immortal_end_bunch(schemas)?])
             }
             _ => {
                 tracing::debug!(
@@ -4888,11 +5620,450 @@ impl ReplicationSession {
         }
     }
 
+    fn handle_immortal_start(&mut self, schemas: &ActorReplicationSchemas) -> Result<Vec<Bunch>> {
+        if self.immortal_active || self.ultimate_charge < self.required_ultimate_charge {
+            return Ok(Vec::new());
+        }
+        let now = self.current_server_timestamp();
+        self.immortal_active = true;
+        self.immortal_expires_at_secs = Some(now + FERNANDO_IMMORTAL_DURATION_SECS);
+        self.ultimate_charge = 0;
+        self.ult_passive_accum = 0.0;
+        self.ult_damage_accum = 0.0;
+
+        let pawn_cache = &schemas.pawn_fernando;
+        let pawn_seq = self.next_playable_pawn_seq();
+        let ch5_bunch = ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            pawn_seq,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    rpc_item(pawn_cache, "ClientOnCrowdControlBreak", vec![])?,
+                    prop_item(
+                        pawn_cache,
+                        "GroundSpeed",
+                        0,
+                        NetValue::Float(FERNANDO_IMMORTAL_GROUND_SPEED),
+                    )?,
+                    prop_item(
+                        pawn_cache,
+                        "r_ReplicatedDeviceState",
+                        FERNANDO_IMMORTAL_DEVICE_SLOT,
+                        NetValue::Enum(RDS_FIRING),
+                    )?,
+                    prop_item(pawn_cache, "r_bIsCCImmune", 0, NetValue::Bool(true))?,
+                ],
+            },
+        )?;
+        let ch80_bunch = self.encode_local_pri_ult_charge_bunch(schemas)?;
+        Ok(vec![ch5_bunch, ch80_bunch])
+    }
+
+    fn handle_shield_start(
+        &mut self,
+        ch_index: u32,
+        schemas: &ActorReplicationSchemas,
+    ) -> Result<Vec<Bunch>> {
+        if self.active_shield_channels.is_some() {
+            return Ok(Vec::new());
+        }
+
+        let shield_ch = self.allocate_dynamic_channel();
+        let dri_ch = self.allocate_dynamic_channel();
+        let fx_ch = self.allocate_dynamic_channel();
+        let unique_id = self.next_unique_deployable_id;
+        self.next_unique_deployable_id = self.next_unique_deployable_id.wrapping_add(1);
+        self.active_shield_channels = Some((shield_ch, dri_ch, fx_ch));
+
+        let yaw_rad = (self.pawn.rotation.yaw as f32) * (std::f32::consts::TAU / 65536.0);
+        let forward = [yaw_rad.cos(), yaw_rad.sin(), 0.0];
+        let center = [
+            self.pawn.location.x + forward[0] * 120.0,
+            self.pawn.location.y + forward[1] * 120.0,
+            self.pawn.location.z,
+        ];
+        self.shield_barrier = ShieldBarrier::new_fernando(center, forward);
+
+        let server_time = self.current_server_timestamp();
+        let pawn_loc = [
+            self.pawn.location.x,
+            self.pawn.location.y,
+            self.pawn.location.z,
+        ];
+
+        // 1. OPEN shield_ch (Default__TgDeploy_ShieldFernando)
+        let shield_cache = &schemas.deploy_shield_fernando;
+        let shield_seq = self.next_dynamic_channel_seq(shield_ch);
+        let shield_open = ActorBunchCodec::encode_to_bunch(
+            shield_ch,
+            shield_seq,
+            true,
+            shield_cache,
+            &ActorBunch {
+                open_header: Some(ActorOpenHeader {
+                    object_ref: ObjectRef::Static(schemas.archetypes.tg_deploy_shield_fernando),
+                    location: Some(pawn_loc),
+                    rotation: None,
+                    net_player_index: None,
+                }),
+                items: vec![
+                    prop_item(shield_cache, "bHardAttach", 0, NetValue::Bool(true))?,
+                    prop_item(
+                        shield_cache,
+                        "Base",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "RelativeLocation",
+                        0,
+                        NetValue::Vector([62.0, 0.0, -30.0]),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "RelativeRotation",
+                        0,
+                        NetValue::Rotator([0, 0, 0]),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "Instigator",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "r_nDeployableId",
+                        0,
+                        NetValue::Int(FERNANDO_SHIELD_DEPLOYABLE_ID),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "r_nSkinId",
+                        0,
+                        NetValue::Int(ARCHWAY_FERNANDO_SKIN_ID),
+                    )?,
+                    prop_item(shield_cache, "r_bTakeDamage", 0, NetValue::Bool(true))?,
+                    prop_item(
+                        shield_cache,
+                        "r_nPhysicalType",
+                        0,
+                        NetValue::Int(FERNANDO_SHIELD_PHYSICAL_TYPE),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "r_nHealth",
+                        0,
+                        NetValue::Int(FERNANDO_SHIELD_HEALTH),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "r_fInitDeployTime",
+                        0,
+                        NetValue::Float(server_time),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "r_nCachedMaxHealth",
+                        0,
+                        NetValue::Int(FERNANDO_SHIELD_CACHED_MAX_HEALTH),
+                    )?,
+                    prop_item(shield_cache, "r_nFlashFireCount", 0, NetValue::Byte(1))?,
+                    prop_item(
+                        shield_cache,
+                        "r_DRI",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(dri_ch)),
+                    )?,
+                    prop_item(
+                        shield_cache,
+                        "r_EffectManager",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(fx_ch)),
+                    )?,
+                ],
+            },
+        )?;
+
+        // 2. OPEN dri_ch (Default__TgRepInfo_Deployable)
+        let dri_cache = &schemas.rep_info_deployable;
+        let dri_seq = self.next_dynamic_channel_seq(dri_ch);
+        let dri_open = ActorBunchCodec::encode_to_bunch(
+            dri_ch,
+            dri_seq,
+            true,
+            dri_cache,
+            &ActorBunch {
+                open_header: Some(ActorOpenHeader {
+                    object_ref: ObjectRef::Static(schemas.archetypes.tg_rep_info_deployable),
+                    location: Some([0.0, 0.0, 0.0]),
+                    rotation: None,
+                    net_player_index: None,
+                }),
+                items: vec![
+                    prop_item(
+                        dri_cache,
+                        "r_nHealthCurrent",
+                        0,
+                        NetValue::Int(FERNANDO_SHIELD_HEALTH),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_InstigatorInfo",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(PRI_CHANNEL_INDEX)),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_ApproxLocation",
+                        0,
+                        NetValue::Vector(pawn_loc),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_nDeployableOverlayDisplayMask",
+                        0,
+                        NetValue::Int(FERNANDO_SHIELD_OVERLAY_MASK),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_fLifespanInitial",
+                        0,
+                        NetValue::Float(FERNANDO_SHIELD_LIFESPAN_SECS),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_fLifespanSync",
+                        0,
+                        NetValue::Float(FERNANDO_SHIELD_LIFESPAN_SECS),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_DeployableOwner",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(shield_ch)),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_nHealthMaximum",
+                        0,
+                        NetValue::Int(FERNANDO_SHIELD_HEALTH),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_nDeployableId",
+                        0,
+                        NetValue::Int(FERNANDO_SHIELD_DEPLOYABLE_ID),
+                    )?,
+                    prop_item(
+                        dri_cache,
+                        "r_nUniqueDeployableId",
+                        0,
+                        NetValue::Int(unique_id),
+                    )?,
+                ],
+            },
+        )?;
+
+        // 3. OPEN fx_ch (Default__TgEffectManager)
+        let fx_cache = &schemas.effect_manager;
+        let fx_seq = self.next_dynamic_channel_seq(fx_ch);
+        let fx_open = ActorBunchCodec::encode_to_bunch(
+            fx_ch,
+            fx_seq,
+            true,
+            fx_cache,
+            &ActorBunch {
+                open_header: Some(ActorOpenHeader {
+                    object_ref: ObjectRef::Static(schemas.archetypes.tg_effect_manager),
+                    location: Some([0.0, 0.0, 0.0]),
+                    rotation: None,
+                    net_player_index: None,
+                }),
+                items: vec![
+                    prop_item(
+                        fx_cache,
+                        "r_Owner",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(shield_ch)),
+                    )?,
+                    prop_item(fx_cache, "r_bRelevancyNotify", 0, NetValue::Bool(true))?,
+                ],
+            },
+        )?;
+
+        // 4. Update ch=55: r_Deployable = DynCh(shield_ch)
+        let dev_cache = &schemas.device_fernando_inhand;
+        let dev_seq = self.next_device_seq(ch_index);
+        let ch55_update = ActorBunchCodec::encode_to_bunch(
+            ch_index,
+            dev_seq,
+            true,
+            dev_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![prop_item(
+                    dev_cache,
+                    "r_Deployable",
+                    0,
+                    NetValue::Object(ObjectRef::DynamicChannel(shield_ch)),
+                )?],
+            },
+        )?;
+
+        // 5. Update ch=5: r_ReplicatedDeviceState[16] = RDS_FIRING, r_ShieldDisplayType = 1
+        let pawn_cache = &schemas.pawn_fernando;
+        let pawn_seq = self.next_playable_pawn_seq();
+        let ch5_update = ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            pawn_seq,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(
+                        pawn_cache,
+                        "r_ReplicatedDeviceState",
+                        FERNANDO_SHIELD_DEVICE_SLOT,
+                        NetValue::Enum(RDS_FIRING),
+                    )?,
+                    prop_item(pawn_cache, "r_ShieldDisplayType", 0, NetValue::Int(1))?,
+                ],
+            },
+        )?;
+
+        Ok(vec![
+            shield_open,
+            dri_open,
+            fx_open,
+            ch55_update,
+            ch5_update,
+        ])
+    }
+
+    fn handle_shield_teardown(
+        &mut self,
+        ch_index: u32,
+        schemas: &ActorReplicationSchemas,
+    ) -> Result<Vec<Bunch>> {
+        let Some((shield_ch, dri_ch, fx_ch)) = self.active_shield_channels.take() else {
+            return Ok(Vec::new());
+        };
+        self.shield_barrier = None;
+
+        // 1. Update ch=55: ClientStartCooldown(None, 0.5) + ClientInterrupt(false) + r_Deployable = DynCh(0)
+        let dev_cache = &schemas.device_fernando_inhand;
+        let dev_seq = self.next_device_seq(ch_index);
+        let ch55_update = ActorBunchCodec::encode_to_bunch(
+            ch_index,
+            dev_seq,
+            true,
+            dev_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    rpc_item(
+                        dev_cache,
+                        "ClientStartCooldown",
+                        vec![
+                            rpc_param("nMode", None),
+                            rpc_param("fCooldownTime", Some(vec![NetValue::Float(0.5)])),
+                        ],
+                    )?,
+                    rpc_item(
+                        dev_cache,
+                        "ClientInterrupt",
+                        vec![rpc_param(
+                            "bServerFireFailed",
+                            Some(vec![NetValue::Bool(false)]),
+                        )],
+                    )?,
+                    prop_item(
+                        dev_cache,
+                        "r_Deployable",
+                        0,
+                        NetValue::Object(ObjectRef::DynamicChannel(0)),
+                    )?,
+                ],
+            },
+        )?;
+
+        // 2. Update ch=5: r_ReplicatedDeviceState[16] = RDS_INACTIVE, r_ShieldDisplayType = 0
+        let pawn_cache = &schemas.pawn_fernando;
+        let pawn_seq = self.next_playable_pawn_seq();
+        let ch5_update = ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            pawn_seq,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(
+                        pawn_cache,
+                        "r_ReplicatedDeviceState",
+                        FERNANDO_SHIELD_DEVICE_SLOT,
+                        NetValue::Enum(RDS_INACTIVE),
+                    )?,
+                    prop_item(pawn_cache, "r_ShieldDisplayType", 0, NetValue::Int(0))?,
+                ],
+            },
+        )?;
+
+        // 3. Update shield_ch: bCollideActors = false, r_nReplicateDestroyIt = 1
+        let shield_cache = &schemas.deploy_shield_fernando;
+        let shield_seq = self.next_dynamic_channel_seq(shield_ch);
+        let shield_destroy = ActorBunchCodec::encode_to_bunch(
+            shield_ch,
+            shield_seq,
+            true,
+            shield_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(shield_cache, "bCollideActors", 0, NetValue::Bool(false))?,
+                    prop_item(
+                        shield_cache,
+                        "r_nReplicateDestroyIt",
+                        0,
+                        NetValue::Int(1),
+                    )?,
+                ],
+            },
+        )?;
+
+        // 4. Reliable CLOSE bunches on shield_ch, dri_ch, fx_ch (removing sequence entries)
+        let shield_close = self.encode_actor_channel_close_bunch(shield_ch);
+        let dri_close = self.encode_actor_channel_close_bunch(dri_ch);
+        let fx_close = self.encode_actor_channel_close_bunch(fx_ch);
+
+        Ok(vec![
+            ch55_update,
+            ch5_update,
+            shield_destroy,
+            shield_close,
+            dri_close,
+            fx_close,
+        ])
+    }
+
     fn handle_flame_lance_stop_fire(
         &mut self,
         schemas: &ActorReplicationSchemas,
     ) -> Result<Vec<Bunch>> {
+        let stop_secs = self.current_server_timestamp();
         self.flame_lance_firing = false;
+        self.flame_lance_stop_time_secs = Some(stop_secs);
+        self.flame_lance_ammo_at_stop = self.flame_lance_ammo;
+        self.flame_lance_regen_accum = 0.0;
+        if self.last_combat_tick_secs.is_some_and(|t| t > stop_secs) {
+            self.last_combat_tick_secs = None;
+        }
         let pawn_cache = &schemas.pawn_fernando;
         let seq = self.next_playable_pawn_seq();
         let bunch = ActorBunchCodec::encode_to_bunch(
@@ -4918,42 +6089,10 @@ impl ReplicationSession {
         schemas: &ActorReplicationSchemas,
     ) -> Result<Vec<Bunch>> {
         self.flame_lance_ammo = FLAME_LANCE_MAX_AMMO;
-        let dev_cache = &schemas.device_fernando_inhand;
-        let pawn_cache = &schemas.pawn_fernando;
-        let dev_seq = self.next_flame_lance_seq();
-        let pawn_seq = self.next_playable_pawn_seq();
-        Ok(vec![
-            ActorBunchCodec::encode_to_bunch(
-                FLAME_LANCE_CHANNEL_INDEX,
-                dev_seq,
-                true,
-                dev_cache,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![prop_item(
-                        dev_cache,
-                        "r_nAmmoClipCount",
-                        0,
-                        NetValue::Int(self.flame_lance_ammo),
-                    )?],
-                },
-            )?,
-            ActorBunchCodec::encode_to_bunch(
-                PLAYABLE_PAWN_CHANNEL_INDEX,
-                pawn_seq,
-                true,
-                pawn_cache,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![prop_item(
-                        pawn_cache,
-                        "r_nInHandCurrentAmmo",
-                        0,
-                        NetValue::Int(self.flame_lance_ammo),
-                    )?],
-                },
-            )?,
-        ])
+        self.flame_lance_stop_time_secs = None;
+        self.flame_lance_ammo_at_stop = FLAME_LANCE_MAX_AMMO;
+        self.flame_lance_regen_accum = 0.0;
+        self.encode_flame_lance_ammo_bunches(schemas)
     }
 
     fn handle_purchase_item(
@@ -5104,12 +6243,20 @@ impl ReplicationSession {
         let pawn_cache = &schemas.pawn_fernando;
         let update = ActorBunch {
             open_header: None,
-            items: vec![ReplicatedItem::Property {
-                rep_index: lookup_rep_index(pawn_cache, "Health")?,
-                name: "Health".to_string(),
-                array_index: 0,
-                value: NetValue::Int(self.pawn.health.round() as i32),
-            }],
+            items: vec![
+                ReplicatedItem::Property {
+                    rep_index: lookup_rep_index(pawn_cache, "Health")?,
+                    name: "Health".to_string(),
+                    array_index: 0,
+                    value: NetValue::Int(self.pawn.health.round() as i32),
+                },
+                prop_item(
+                    pawn_cache,
+                    "r_CurrentPropValues",
+                    19,
+                    NetValue::Float(self.pawn.health),
+                )?,
+            ],
         };
         let seq = self.next_pawn_seq();
         let bunch = ActorBunchCodec::encode_to_bunch(
@@ -6160,6 +7307,8 @@ mod tests {
         assert_eq!(schemas.rep_info_task_force.max_index, 42);
         assert_eq!(schemas.inventory_manager.max_index, 29);
         assert_eq!(schemas.device_fernando_inhand.max_index, 88);
+        assert_eq!(schemas.deploy_shield_fernando.max_index, 46);
+        assert_eq!(schemas.rep_info_deployable.max_index, 45);
         assert_eq!(
             lookup_rep_index(&schemas.device_fernando_inhand, "ClientGivenTo").unwrap(),
             26
@@ -6169,8 +7318,64 @@ mod tests {
             27
         );
         assert_eq!(
+            lookup_rep_index(&schemas.device_fernando_inhand, "InterruptFiring").unwrap(),
+            30
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.device_fernando_inhand, "InterruptFiringServerOnly").unwrap(),
+            31
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.device_fernando_inhand, "ClientInterrupt").unwrap(),
+            33
+        );
+        assert_eq!(
+            lookup_rep_index(
+                &schemas.device_fernando_inhand,
+                "ServerQueueProjectileExplode"
+            )
+            .unwrap(),
+            38
+        );
+        assert_eq!(
             lookup_rep_index(&schemas.device_fernando_inhand, "ServerStartFire").unwrap(),
             41
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.device_fernando_inhand, "ServerForceStopFire").unwrap(),
+            42
+        );
+        assert_eq!(
+            lookup_rep_index(
+                &schemas.device_fernando_inhand,
+                "ClientUpdateResetAmmoRegenCounter"
+            )
+            .unwrap(),
+            47
+        );
+        assert_eq!(
+            lookup_rep_index(
+                &schemas.device_fernando_inhand,
+                "ClientValidateDelayedRegenAmmoResponse"
+            )
+            .unwrap(),
+            56
+        );
+        assert_eq!(
+            lookup_rep_index(
+                &schemas.device_fernando_inhand,
+                "ClientSyncAmmoGivenFromServer"
+            )
+            .unwrap(),
+            57
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.device_fernando_inhand, "OnCanceled").unwrap(),
+            63
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.device_fernando_inhand, "r_Deployable").unwrap(),
+            73
         );
         assert_eq!(
             lookup_rep_index(&schemas.device_fernando_inhand, "r_eEquippedAt").unwrap(),
@@ -6185,14 +7390,50 @@ mod tests {
             28
         );
         assert_eq!(
+            lookup_rep_index(&schemas.pawn_fernando, "GroundSpeed").unwrap(),
+            41
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.pawn_fernando, "ClientOnCrowdControlBreak").unwrap(),
+            63
+        );
+        assert_eq!(
             lookup_rep_index(&schemas.pawn_fernando, "ClientSetActiveWeapon").unwrap(),
             73
         );
         assert_eq!(
+            lookup_rep_index(&schemas.pawn_fernando, "r_bIsCCImmune").unwrap(),
+            105
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.pawn_fernando, "r_ShieldDisplayType").unwrap(),
+            263
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_player, "r_nRequiredUltimateCharge").unwrap(),
+            66
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_player, "r_nUltimateCharge").unwrap(),
+            67
+        );
+        assert!(matches!(
+            schemas
+                .pawn_fernando
+                .get(146)
+                .map(|f| &f.kind),
+            Some(NetFieldKind::Property {
+                prop_type: NetPropertyType::Byte {
+                    enum_count: Some(4)
+                },
+                array_dim: 49,
+            })
+        ));
+        assert_eq!(
             lookup_rep_index(&schemas.player_controller, "ServerPurchaseItem").unwrap(),
             165
         );
-        // Verify dynamic resolution matches CAP-04 TgGame NetIndex values
+        // Verify dynamic resolution matches CAP-04 / CAP-05 TgGame NetIndex values
         let tg_base = schemas.manifest.get("TgGame").unwrap().object_base;
         assert_eq!(schemas.archetypes.tg_hud, tg_base + 45_835);
         assert_eq!(schemas.archetypes.tg_game_paladins, tg_base + 42_511);
@@ -6205,7 +7446,13 @@ mod tests {
             schemas.archetypes.tg_device_fernando_inhand,
             tg_base + 26_696
         );
+        assert_eq!(
+            schemas.archetypes.tg_deploy_shield_fernando,
+            tg_base + 22_046
+        );
+        assert_eq!(schemas.archetypes.tg_rep_info_deployable, tg_base + 54_174);
         verify_cap04_actor_channel_opens(&schemas);
+        verify_flight041b_shield_and_immortal_with_schemas(&schemas);
     }
 
     #[test]
@@ -6299,8 +7546,8 @@ mod tests {
             )));
         }
 
-        // Test Fireball (ch=50), Charge (ch=51), Shield (ch=55), Immortal (ch=49)
-        let fb_replies = session
+        // Test Fireball (ch=50): ServerStartFire (prefire) -> ServerProjectileFire (cooldown) -> ServerAckProjectileSpawn -> ServerQueueProjectileExplode (damage)
+        let fb_prefire = session
             .process_inbound_actor_bunch(
                 50,
                 &ActorBunch {
@@ -6316,8 +7563,97 @@ mod tests {
                 &world,
             )
             .unwrap();
-        assert_eq!(fb_replies[0].num_bits, 40);
-        assert_eq!(fb_replies[0].data, vec![0xb0, 0x00, 0x00, 0xe0, 0x40]);
+        assert!(fb_prefire.is_empty());
+
+        let fb_proj = session
+            .process_inbound_actor_bunch(
+                50,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerProjectileFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(fb_proj[0].num_bits, 40);
+        assert_eq!(fb_proj[0].data, vec![0xb0, 0x00, 0x00, 0xe0, 0x40]);
+
+        let fb_ack = session
+            .process_inbound_actor_bunch(
+                50,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerAckProjectileSpawn",
+                        vec![rpc_param("ClientFireRequestId", Some(vec![NetValue::Int(11)]))],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(fb_ack.is_empty());
+
+        let fb_explode = session
+            .process_inbound_actor_bunch(
+                50,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerQueueProjectileExplode",
+                        vec![
+                            rpc_param("ClientFireRequestId", Some(vec![NetValue::Int(11)])),
+                            rpc_param(
+                                "Other",
+                                Some(vec![NetValue::Object(ObjectRef::DynamicChannel(
+                                    PLAYER_PAWN_CHANNEL_INDEX,
+                                ))]),
+                            ),
+                        ],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(fb_explode.len(), 2);
+        assert!((session.archway_pawn.health - 4150.0).abs() < 1e-3);
+        // Duplicate ClientFireRequestId does not double-damage
+        let fb_dup = session
+            .process_inbound_actor_bunch(
+                50,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerQueueProjectileExplode",
+                        vec![
+                            rpc_param("ClientFireRequestId", Some(vec![NetValue::Int(11)])),
+                            rpc_param(
+                                "Other",
+                                Some(vec![NetValue::Object(ObjectRef::DynamicChannel(
+                                    PLAYER_PAWN_CHANNEL_INDEX,
+                                ))]),
+                            ),
+                        ],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(fb_dup.is_empty());
 
         let chg_replies = session
             .process_inbound_actor_bunch(
@@ -6355,7 +7691,9 @@ mod tests {
             )
             .unwrap();
         assert!(session.shield_barrier.is_some());
-        assert_eq!(sh_replies[0].num_bits, 40);
+        assert!(session.active_shield_channels.is_some());
+        assert_eq!(sh_replies.len(), 5);
+        assert!(sh_replies[0].header.flags.b_open);
 
         let _ = session
             .process_inbound_actor_bunch(
@@ -6374,5 +7712,971 @@ mod tests {
             )
             .unwrap();
         assert!(session.immortal_active);
+    }
+
+    #[test]
+    fn test_flight041a_archway_damage_charge_and_flame_lance_regen() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        session.open_real_actor_channels(&schemas).unwrap();
+
+        // 1. Charge (ch=51) hitting archway Fernando
+        let target_x = session.archway_pawn.location.x;
+        let target_y = session.archway_pawn.location.y;
+        let target_z = session.archway_pawn.location.z;
+        let chg_replies = session
+            .process_inbound_actor_bunch(
+                51,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![
+                            rpc_param("StartTraceX", Some(vec![NetValue::Float(target_x - 300.0)])),
+                            rpc_param("StartTraceY", Some(vec![NetValue::Float(target_y)])),
+                            rpc_param("StartTraceZ", Some(vec![NetValue::Float(target_z)])),
+                            rpc_param("EndTraceX", Some(vec![NetValue::Float(target_x + 100.0)])),
+                            rpc_param("EndTraceY", Some(vec![NetValue::Float(target_y)])),
+                            rpc_param("EndTraceZ", Some(vec![NetValue::Float(target_z)])),
+                        ],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(chg_replies.len(), 3); // cooldown + ch=4 + ch=61
+        assert!((session.archway_pawn.health - 4400.0).abs() < 1e-3);
+        let decoded_ch4 =
+            ActorBunchCodec::decode_bunch(&chg_replies[1], &schemas.pawn_fernando, None).unwrap();
+        assert!(decoded_ch4.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(4400), .. } if name == "Health"
+        )));
+        assert!(decoded_ch4.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, array_index: 19, value: NetValue::Float(v), .. }
+                if name == "r_CurrentPropValues" && (*v - 4400.0).abs() < 1e-3
+        )));
+        let ctrl = session.take_pending_control_messages();
+        assert_eq!(ctrl.len(), 1);
+
+        // 2. Flame Lance (ch=48) single decrement (-2) & single impact per ClientFireRequestId
+        let start_fire = rpc_item(
+            &schemas.device_fernando_inhand,
+            "ServerStartFire",
+            vec![
+                rpc_param("ClientFireRequestId", Some(vec![NetValue::Int(77)])),
+                rpc_param(
+                    "MovementClientLoc",
+                    Some(vec![NetValue::Vector([target_x - 200.0, target_y, target_z])]),
+                ),
+                rpc_param("StartTraceX", Some(vec![NetValue::Float(target_x - 200.0)])),
+                rpc_param("StartTraceY", Some(vec![NetValue::Float(target_y)])),
+                rpc_param("EndTraceX", Some(vec![NetValue::Float(target_x)])),
+                rpc_param("EndTraceY", Some(vec![NetValue::Float(target_y)])),
+            ],
+        )
+        .unwrap();
+        let impact_rpc = rpc_item(
+            &schemas.device_fernando_inhand,
+            "ServerInstantFireSingleImpact",
+            vec![
+                rpc_param("ClientFireRequestId", Some(vec![NetValue::Int(77)])),
+                rpc_param(
+                    "MovementClientLoc",
+                    Some(vec![NetValue::Vector([target_x - 200.0, target_y, target_z])]),
+                ),
+                rpc_param("StartTraceX", Some(vec![NetValue::Float(target_x - 200.0)])),
+                rpc_param("StartTraceY", Some(vec![NetValue::Float(target_y)])),
+                rpc_param("EndTraceX", Some(vec![NetValue::Float(target_x)])),
+                rpc_param("EndTraceY", Some(vec![NetValue::Float(target_y)])),
+            ],
+        )
+        .unwrap();
+        let _ = session
+            .process_inbound_actor_bunch(
+                48,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![start_fire, impact_rpc],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(session.flame_lance_ammo, 98);
+        assert!((session.archway_pawn.health - 4365.0).abs() < 1e-3);
+
+        // 3. Stop fire & delayed ammo regen after 0.55s at 100 ammo/sec + ServerValidateDelayedRegenAmmoTransaction
+        let _ = session
+            .process_inbound_actor_bunch(
+                48,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStopFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        let stop_t = session.flame_lance_stop_time_secs.unwrap();
+        assert!(session.tick_combat(stop_t + 0.40, &schemas).unwrap().is_empty());
+        assert_eq!(session.flame_lance_ammo, 98);
+
+        let tx_replies = session
+            .process_inbound_actor_bunch(
+                48,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerValidateDelayedRegenAmmoTransaction",
+                        vec![
+                            rpc_param("nTransactionID", Some(vec![NetValue::Int(1)])),
+                            rpc_param("nAmmoChanged", Some(vec![NetValue::Int(1)])),
+                            rpc_param("bInitiateNewTransactionForRegen", Some(vec![NetValue::Bool(true)])),
+                        ],
+                    )
+                    .unwrap()],
+                },
+                &schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(session.flame_lance_ammo, 99);
+        assert_eq!(tx_replies.len(), 3); // response RPC + ch=48 + ch=5
+
+        let regen_bunches = session.tick_combat(stop_t + 0.65, &schemas).unwrap();
+        assert_eq!(regen_bunches.len(), 2);
+        assert_eq!(session.flame_lance_ammo, 100);
+    }
+
+    #[test]
+    fn test_flight041a_delayed_regen_ammo_tx_monotonic_and_mid_fire_guard() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        session.open_real_actor_channels(&schemas).unwrap();
+
+        let fire_bunch = |req_id: i32| ActorBunch {
+            open_header: None,
+            items: vec![rpc_item(
+                &schemas.device_fernando_inhand,
+                "ServerStartFire",
+                vec![rpc_param(
+                    "ClientFireRequestId",
+                    Some(vec![NetValue::Int(req_id)]),
+                )],
+            )
+            .unwrap()],
+        };
+        let stop_bunch = || ActorBunch {
+            open_header: None,
+            items: vec![
+                rpc_item(&schemas.device_fernando_inhand, "ServerStopFire", vec![]).unwrap(),
+            ],
+        };
+        let tx_bunch = |tx_id: i32, changed: i32, init: bool| ActorBunch {
+            open_header: None,
+            items: vec![rpc_item(
+                &schemas.device_fernando_inhand,
+                "ServerValidateDelayedRegenAmmoTransaction",
+                vec![
+                    rpc_param("nTransactionID", Some(vec![NetValue::Int(tx_id)])),
+                    rpc_param("nAmmoChanged", Some(vec![NetValue::Int(changed)])),
+                    rpc_param(
+                        "bInitiateNewTransactionForRegen",
+                        Some(vec![NetValue::Bool(init)]),
+                    ),
+                ],
+            )
+            .unwrap()],
+        };
+
+        // (a) Late ServerValidateDelayedRegenAmmoTransaction after tick_combat already reached 100
+        //     must NOT rewind flame_lance_ammo backwards and must keep stop_time_secs == None.
+        session
+            .process_inbound_actor_bunch(48, &fire_bunch(101), &schemas, &world)
+            .unwrap();
+        session
+            .process_inbound_actor_bunch(48, &fire_bunch(102), &schemas, &world)
+            .unwrap();
+        assert_eq!(session.flame_lance_ammo, 96);
+
+        session
+            .process_inbound_actor_bunch(48, &stop_bunch(), &schemas, &world)
+            .unwrap();
+        let stop_t1 = session.flame_lance_stop_time_secs.unwrap();
+        let full_regen = session.tick_combat(stop_t1 + 0.70, &schemas).unwrap();
+        assert_eq!(full_regen.len(), 2);
+        assert_eq!(session.flame_lance_ammo, 100);
+        assert!(session.flame_lance_stop_time_secs.is_none());
+
+        let late_tx = session
+            .process_inbound_actor_bunch(48, &tx_bunch(11, 2, false), &schemas, &world)
+            .unwrap();
+        assert_eq!(session.flame_lance_ammo, 100);
+        assert!(session.flame_lance_stop_time_secs.is_none());
+        assert_eq!(session.flame_lance_regen_accum, 0.0);
+        assert_eq!(late_tx.len(), 3);
+        let late_ammo =
+            ActorBunchCodec::decode_bunch(&late_tx[1], &schemas.device_fernando_inhand, None)
+                .unwrap();
+        assert!(late_ammo.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(100), .. }
+                if name == "r_nAmmoClipCount"
+        )));
+
+        // (b) In-flight ServerValidateDelayedRegenAmmoTransaction while flame_lance_firing == true
+        //     must NOT mutate flame_lance_ammo and must reply with validated = 0.
+        session
+            .process_inbound_actor_bunch(48, &fire_bunch(103), &schemas, &world)
+            .unwrap();
+        session
+            .process_inbound_actor_bunch(48, &fire_bunch(104), &schemas, &world)
+            .unwrap();
+        assert_eq!(session.flame_lance_ammo, 96);
+        session
+            .process_inbound_actor_bunch(48, &stop_bunch(), &schemas, &world)
+            .unwrap();
+        assert_eq!(session.flame_lance_ammo_at_stop, 96);
+
+        // Resume firing so flame_lance_firing == true and ammo drops to 94
+        session
+            .process_inbound_actor_bunch(48, &fire_bunch(105), &schemas, &world)
+            .unwrap();
+        assert!(session.flame_lance_firing);
+        assert_eq!(session.flame_lance_ammo, 94);
+
+        let mid_fire_tx = session
+            .process_inbound_actor_bunch(48, &tx_bunch(12, 4, true), &schemas, &world)
+            .unwrap();
+        assert_eq!(session.flame_lance_ammo, 94);
+        assert_eq!(mid_fire_tx.len(), 1);
+        let mid_fire_resp =
+            ActorBunchCodec::decode_bunch(&mid_fire_tx[0], &schemas.device_fernando_inhand, None)
+                .unwrap();
+        assert!(mid_fire_resp.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Rpc { name, params, .. }
+                if name == "ClientValidateDelayedRegenAmmoResponse"
+                    && matches!(find_rpc_param(params, "nTransactionID"), Some(NetValue::Int(12)))
+                    && matches!(find_rpc_param(params, "nAmmoChanged"), Some(NetValue::Int(0)))
+        )));
+
+        // (c) ServerValidateDelayedRegenAmmoTransaction bringing ammo to 100 clears
+        //     flame_lance_stop_time_secs and flame_lance_regen_accum.
+        session
+            .process_inbound_actor_bunch(48, &stop_bunch(), &schemas, &world)
+            .unwrap();
+        assert!(!session.flame_lance_firing);
+        assert_eq!(session.flame_lance_ammo, 94);
+        let stop_t2 = session.flame_lance_stop_time_secs.unwrap();
+        // Partially advance regen accumulator (< 1 whole ammo) so accum > 0 while ammo stays 94
+        assert!(session.tick_combat(stop_t2 + 0.555, &schemas).unwrap().is_empty());
+        assert!(session.flame_lance_regen_accum > 0.0);
+        assert!(session.flame_lance_stop_time_secs.is_some());
+
+        let fill_tx = session
+            .process_inbound_actor_bunch(48, &tx_bunch(13, 6, false), &schemas, &world)
+            .unwrap();
+        assert_eq!(session.flame_lance_ammo, 100);
+        assert!(session.flame_lance_stop_time_secs.is_none());
+        assert_eq!(session.flame_lance_regen_accum, 0.0);
+        assert_eq!(fill_tx.len(), 3);
+        let fill_resp =
+            ActorBunchCodec::decode_bunch(&fill_tx[0], &schemas.device_fernando_inhand, None)
+                .unwrap();
+        assert!(fill_resp.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Rpc { name, params, .. }
+                if name == "ClientValidateDelayedRegenAmmoResponse"
+                    && matches!(find_rpc_param(params, "nTransactionID"), Some(NetValue::Int(13)))
+                    && matches!(find_rpc_param(params, "nAmmoChanged"), Some(NetValue::Int(6)))
+        )));
+    }
+
+    #[test]
+    fn test_tg_rep_device_state_2bit_alignment_with_shield_display_type() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        let pawn_cache = &schemas.pawn_fernando;
+        let bunch = ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_PAWN_CHANNEL_INDEX,
+            1,
+            true,
+            pawn_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![
+                    prop_item(
+                        pawn_cache,
+                        "r_ReplicatedDeviceState",
+                        FERNANDO_SHIELD_DEVICE_SLOT,
+                        NetValue::Enum(RDS_INACTIVE),
+                    )
+                    .unwrap(),
+                    prop_item(pawn_cache, "r_ShieldDisplayType", 0, NetValue::Int(0)).unwrap(),
+                ],
+            },
+        )
+        .unwrap();
+
+        // Exact bit accounting (SerializeInt(val, max) uses variable bits when val + high_bit < max):
+        // - rep_index 146 with max 264 -> 8 bits (146 + 256 >= 264)
+        // - array_index 16 -> 8 bits
+        // - RDS_INACTIVE (0) with enum_count=4 -> 2 bits (`00`, NOT 3 bits `000`!)
+        // - rep_index 263 with max 264 -> 9 bits (263 = 7 + 256, 7 + 256 < 264)
+        // - r_ShieldDisplayType (0i32) -> 32 bits
+        let mut expected_w = BitWriter::new();
+        expected_w.write_int(146, 264).unwrap();
+        let after_rep1 = expected_w.num_bits();
+        expected_w.write_u8(16);
+        let before_enum = expected_w.num_bits();
+        expected_w.write_int(0, 4).unwrap();
+        let after_enum = expected_w.num_bits();
+        assert_eq!(after_enum - before_enum, 2, "RDS_INACTIVE must encode in exactly 2 bits");
+        expected_w.write_int(263, 264).unwrap();
+        expected_w.write_i32(0);
+        assert_eq!(bunch.num_bits, expected_w.num_bits());
+        assert_eq!(bunch.data, expected_w.into_bytes());
+
+        // Inspect raw bits at [before_enum..after_enum] to confirm exact `00` encoding
+        let mut reader = BitReader::new(&bunch.data, bunch.num_bits).unwrap();
+        assert_eq!(reader.read_int(264).unwrap(), 146);
+        assert_eq!(reader.position(), after_rep1);
+        assert_eq!(reader.read_u8().unwrap(), 16);
+        assert!(!reader.read_bit().unwrap());
+        assert!(!reader.read_bit().unwrap());
+        assert_eq!(reader.position(), after_enum);
+
+        // Full ActorBunchCodec decode must consume all bits with 0 leftover
+        let decoded = ActorBunchCodec::decode_bunch(&bunch, pawn_cache, None).unwrap();
+        assert_eq!(decoded.items.len(), 2);
+        assert!(matches!(
+            &decoded.items[0],
+            ReplicatedItem::Property {
+                rep_index: 146,
+                name,
+                array_index: 16,
+                value: NetValue::Enum(0),
+            } if name == "r_ReplicatedDeviceState"
+        ));
+        assert!(matches!(
+            &decoded.items[1],
+            ReplicatedItem::Property {
+                rep_index: 263,
+                name,
+                array_index: 0,
+                value: NetValue::Int(0),
+            } if name == "r_ShieldDisplayType"
+        ));
+    }
+
+    fn verify_flight041b_shield_and_immortal_with_schemas(schemas: &ActorReplicationSchemas) {
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        let open_bunches = session.open_real_actor_channels(schemas).unwrap();
+
+        // 1. Local PRI open bunch (ch=80) replicates r_nRequiredUltimateCharge=100 & r_nUltimateCharge=100
+        let pri_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == PRI_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=80 open bunch");
+        let (_, pri_layout) = schemas.for_channel(PRI_CHANNEL_INDEX).unwrap();
+        let pri_dec =
+            ActorBunchCodec::decode_bunch(pri_open, &schemas.rep_info_player, Some(pri_layout))
+                .unwrap();
+        assert!(pri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(100), .. }
+                if name == "r_nRequiredUltimateCharge"
+        )));
+        assert!(pri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(100), .. }
+                if name == "r_nUltimateCharge"
+        )));
+
+        // 2. E Immortal cast (ch=49 ServerStartFire)
+        let imm_start = session
+            .process_inbound_actor_bunch(
+                49,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.immortal_active);
+        assert_eq!(session.ultimate_charge, 0);
+        let exp = session
+            .immortal_expires_at_secs
+            .expect("immortal_expires_at_secs set");
+        assert_eq!(imm_start.len(), 2);
+        assert_eq!(imm_start[0].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
+        assert_eq!(imm_start[1].header.ch_index, PRI_CHANNEL_INDEX);
+
+        let ch5_start =
+            ActorBunchCodec::decode_bunch(&imm_start[0], &schemas.pawn_fernando, None).unwrap();
+        assert!(ch5_start
+            .items
+            .iter()
+            .any(|it| matches!(it, ReplicatedItem::Rpc { name, .. } if name == "ClientOnCrowdControlBreak")));
+        assert!(ch5_start.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "GroundSpeed" && (*v - 175.0).abs() < 1e-3
+        )));
+        assert!(ch5_start.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, array_index: 2, value: NetValue::Enum(RDS_FIRING), .. }
+                if name == "r_ReplicatedDeviceState"
+        )));
+        assert!(ch5_start.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bIsCCImmune"
+        )));
+
+        let ch80_zero =
+            ActorBunchCodec::decode_bunch(&imm_start[1], &schemas.rep_info_player, None).unwrap();
+        assert!(ch80_zero.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(0), .. }
+                if name == "r_nUltimateCharge"
+        )));
+
+        // While Immortal is active: duplicate ServerStartFire is an idempotent no-op without resetting expiry
+        let dup_imm_start = session
+            .process_inbound_actor_bunch(
+                49,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(dup_imm_start.is_empty());
+        assert!(session.immortal_active);
+        assert_eq!(session.immortal_expires_at_secs, Some(exp));
+
+        // While Immortal is active: no expiry before exp, no passive or damage ult recharge
+        assert!(session.tick_combat(exp - 1.0, schemas).unwrap().is_empty());
+        assert!(session.immortal_active);
+        assert_eq!(session.ultimate_charge, 0);
+        let dmg_while_imm = session
+            .apply_archway_combat_damage(schemas, 250.0, DEVICE_FERNANDO_FLAME_LANCE)
+            .unwrap();
+        assert_eq!(dmg_while_imm.len(), 2);
+        assert_eq!(session.ultimate_charge, 0);
+
+        // At exp (+4.0s): Immortal expires cleanly, restoring GroundSpeed=350, RDS_INACTIVE, CCImmune=false
+        let exp_bunches = session.tick_combat(exp, schemas).unwrap();
+        assert!(!session.immortal_active);
+        assert!(session.immortal_expires_at_secs.is_none());
+        assert_eq!(session.ultimate_charge, 0);
+        assert_eq!(exp_bunches.len(), 1);
+        assert_eq!(exp_bunches[0].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
+        let ch5_end =
+            ActorBunchCodec::decode_bunch(&exp_bunches[0], &schemas.pawn_fernando, None).unwrap();
+        assert!(ch5_end.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Float(v), .. }
+                if name == "GroundSpeed" && (*v - 350.0).abs() < 1e-3
+        )));
+        assert!(ch5_end.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, array_index: 2, value: NetValue::Enum(RDS_INACTIVE), .. }
+                if name == "r_ReplicatedDeviceState"
+        )));
+        assert!(ch5_end.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(false), .. }
+                if name == "r_bIsCCImmune"
+        )));
+
+        // After expiry while ultimate_charge < required_ultimate_charge: ServerStartFire is rejected (0 bunches)
+        let uncharged_imm_start = session
+            .process_inbound_actor_bunch(
+                49,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(uncharged_imm_start.is_empty());
+        assert!(!session.immortal_active);
+        assert!(session.immortal_expires_at_secs.is_none());
+
+        // Passive ult recharge (+1 per 2.0s)
+        assert!(session.tick_combat(exp + 1.5, schemas).unwrap().is_empty());
+        assert_eq!(session.ultimate_charge, 0);
+        let pass1 = session.tick_combat(exp + 2.0, schemas).unwrap();
+        assert_eq!(session.ultimate_charge, 1);
+        assert_eq!(pass1.len(), 1);
+        assert_eq!(pass1[0].header.ch_index, PRI_CHANNEL_INDEX);
+        let pass1_dec =
+            ActorBunchCodec::decode_bunch(&pass1[0], &schemas.rep_info_player, None).unwrap();
+        assert!(pass1_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(1), .. }
+                if name == "r_nUltimateCharge"
+        )));
+
+        // Damage ult recharge (+1 per 100.0 damage dealt)
+        let dmg_res = session
+            .apply_archway_combat_damage(schemas, 450.0, 11481)
+            .unwrap();
+        assert_eq!(session.ultimate_charge, 5);
+        assert!((session.ult_damage_accum - 50.0).abs() < 1e-3);
+        assert_eq!(dmg_res.len(), 3);
+        assert_eq!(dmg_res[2].header.ch_index, PRI_CHANNEL_INDEX);
+        let dmg_ult_dec =
+            ActorBunchCodec::decode_bunch(&dmg_res[2], &schemas.rep_info_player, None).unwrap();
+        assert!(dmg_ult_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(5), .. }
+                if name == "r_nUltimateCharge"
+        )));
+
+        let dmg_res2 = session
+            .apply_archway_combat_damage(schemas, 50.0, DEVICE_FERNANDO_FLAME_LANCE)
+            .unwrap();
+        assert_eq!(session.ultimate_charge, 6);
+        assert_eq!(dmg_res2.len(), 3);
+
+        // 3. RMB Shield activation (ch=55 ServerStartFire)
+        let sh_open = session
+            .process_inbound_actor_bunch(
+                55,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(session.active_shield_channels, Some((90, 91, 92)));
+        assert!(session.shield_barrier.is_some());
+        assert_eq!(sh_open.len(), 5);
+
+        let spawn_layout = ActorSpawnLayout {
+            has_location: true,
+            has_rotation: false,
+            is_player_controller: false,
+        };
+        // 3a. OPEN shield_ch (90)
+        assert_eq!(sh_open[0].header.ch_index, 90);
+        assert!(sh_open[0].header.flags.b_open);
+        assert_eq!(sh_open[0].header.ch_sequence, 1);
+        let dec_shield = ActorBunchCodec::decode_bunch(
+            &sh_open[0],
+            &schemas.deploy_shield_fernando,
+            Some(spawn_layout),
+        )
+        .unwrap();
+        assert_eq!(
+            dec_shield.open_header.as_ref().unwrap().object_ref,
+            ObjectRef::Static(schemas.archetypes.tg_deploy_shield_fernando)
+        );
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "bHardAttach"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(PLAYABLE_PAWN_CHANNEL_INDEX)),
+                ..
+            } if name == "Base"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Vector(v), .. }
+                if name == "RelativeLocation"
+                    && (v[0] - 62.0).abs() < 1.0
+                    && v[1].abs() < 1.0
+                    && (v[2] + 30.0).abs() < 1.0
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(704), .. }
+                if name == "r_nDeployableId"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(12203), .. }
+                if name == "r_nSkinId"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(10035), .. }
+                if name == "r_nPhysicalType"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(4000), .. }
+                if name == "r_nHealth"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(8000), .. }
+                if name == "r_nCachedMaxHealth"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Byte(1), .. }
+                if name == "r_nFlashFireCount"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(91)),
+                ..
+            } if name == "r_DRI"
+        )));
+        assert!(dec_shield.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(92)),
+                ..
+            } if name == "r_EffectManager"
+        )));
+
+        // 3b. OPEN dri_ch (91)
+        assert_eq!(sh_open[1].header.ch_index, 91);
+        assert!(sh_open[1].header.flags.b_open);
+        assert_eq!(sh_open[1].header.ch_sequence, 1);
+        let dec_dri = ActorBunchCodec::decode_bunch(
+            &sh_open[1],
+            &schemas.rep_info_deployable,
+            Some(spawn_layout),
+        )
+        .unwrap();
+        assert_eq!(
+            dec_dri.open_header.as_ref().unwrap().object_ref,
+            ObjectRef::Static(schemas.archetypes.tg_rep_info_deployable)
+        );
+        assert!(dec_dri.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(4000), .. }
+                if name == "r_nHealthCurrent"
+        )));
+        assert!(dec_dri.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(PRI_CHANNEL_INDEX)),
+                ..
+            } if name == "r_InstigatorInfo"
+        )));
+        assert!(dec_dri.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(48), .. }
+                if name == "r_nDeployableOverlayDisplayMask"
+        )));
+        assert!(dec_dri.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(90)),
+                ..
+            } if name == "r_DeployableOwner"
+        )));
+        assert!(dec_dri.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(188), .. }
+                if name == "r_nUniqueDeployableId"
+        )));
+
+        // 3c. OPEN fx_ch (92)
+        assert_eq!(sh_open[2].header.ch_index, 92);
+        assert!(sh_open[2].header.flags.b_open);
+        let dec_fx = ActorBunchCodec::decode_bunch(
+            &sh_open[2],
+            &schemas.effect_manager,
+            Some(spawn_layout),
+        )
+        .unwrap();
+        assert!(dec_fx.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(90)),
+                ..
+            } if name == "r_Owner"
+        )));
+        assert!(dec_fx.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
+                if name == "r_bRelevancyNotify"
+        )));
+
+        // 3d. ch=55 r_Deployable = DynCh(90)
+        assert_eq!(sh_open[3].header.ch_index, 55);
+        let dec_ch55_open =
+            ActorBunchCodec::decode_bunch(&sh_open[3], &schemas.device_fernando_inhand, None)
+                .unwrap();
+        assert!(dec_ch55_open.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(90)),
+                ..
+            } if name == "r_Deployable"
+        )));
+
+        // 3e. ch=5 r_ReplicatedDeviceState[16] = RDS_FIRING, r_ShieldDisplayType = 1
+        assert_eq!(sh_open[4].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
+        let dec_ch5_open =
+            ActorBunchCodec::decode_bunch(&sh_open[4], &schemas.pawn_fernando, None).unwrap();
+        assert!(dec_ch5_open.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                array_index: 16,
+                value: NetValue::Enum(RDS_FIRING),
+                ..
+            } if name == "r_ReplicatedDeviceState"
+        )));
+        assert!(dec_ch5_open.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(1), .. }
+                if name == "r_ShieldDisplayType"
+        )));
+
+        // Duplicate ServerStartFire while shield is active is an idempotent no-op
+        let dup_start = session
+            .process_inbound_actor_bunch(
+                55,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(dup_start.is_empty());
+
+        // 4. Packed teardown: OnCanceled + InterruptFiringServerOnly in the same bunch -> single idempotent teardown
+        let sh_close = session
+            .process_inbound_actor_bunch(
+                55,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![
+                        rpc_item(&schemas.device_fernando_inhand, "OnCanceled", vec![]).unwrap(),
+                        rpc_item(
+                            &schemas.device_fernando_inhand,
+                            "InterruptFiringServerOnly",
+                            vec![],
+                        )
+                        .unwrap(),
+                    ],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert!(session.active_shield_channels.is_none());
+        assert!(session.shield_barrier.is_none());
+        assert!(session.dynamic_channel_sequences.is_empty());
+        assert_eq!(sh_close.len(), 6);
+
+        // 4a. ch=55: ClientStartCooldown(0.5) + ClientInterrupt(false) + r_Deployable=DynCh(0)
+        assert_eq!(sh_close[0].header.ch_index, 55);
+        let dec_ch55_close =
+            ActorBunchCodec::decode_bunch(&sh_close[0], &schemas.device_fernando_inhand, None)
+                .unwrap();
+        assert!(dec_ch55_close.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Rpc { name, params, .. }
+                if name == "ClientStartCooldown"
+                    && find_rpc_param(params, "nMode").is_none()
+                    && matches!(find_rpc_param(params, "fCooldownTime"), Some(NetValue::Float(v)) if (*v - 0.5).abs() < 1e-4)
+        )));
+        assert!(dec_ch55_close.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Rpc { name, params, .. }
+                if name == "ClientInterrupt"
+                    && matches!(find_rpc_param(params, "bServerFireFailed"), Some(NetValue::Bool(false)))
+        )));
+        assert!(dec_ch55_close.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                value: NetValue::Object(ObjectRef::DynamicChannel(0)),
+                ..
+            } if name == "r_Deployable"
+        )));
+
+        // 4b. ch=5: r_ReplicatedDeviceState[16]=0, r_ShieldDisplayType=0
+        assert_eq!(sh_close[1].header.ch_index, PLAYABLE_PAWN_CHANNEL_INDEX);
+        let dec_ch5_close =
+            ActorBunchCodec::decode_bunch(&sh_close[1], &schemas.pawn_fernando, None).unwrap();
+        assert!(dec_ch5_close.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property {
+                name,
+                array_index: 16,
+                value: NetValue::Enum(RDS_INACTIVE),
+                ..
+            } if name == "r_ReplicatedDeviceState"
+        )));
+        assert!(dec_ch5_close.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(0), .. }
+                if name == "r_ShieldDisplayType"
+        )));
+
+        // 4c. ch=90: bCollideActors=false, r_nReplicateDestroyIt=1
+        assert_eq!(sh_close[2].header.ch_index, 90);
+        assert_eq!(sh_close[2].header.ch_sequence, 2);
+        let dec_shield_destroy =
+            ActorBunchCodec::decode_bunch(&sh_close[2], &schemas.deploy_shield_fernando, None)
+                .unwrap();
+        assert!(dec_shield_destroy.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(false), .. }
+                if name == "bCollideActors"
+        )));
+        assert!(dec_shield_destroy.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(1), .. }
+                if name == "r_nReplicateDestroyIt"
+        )));
+
+        // 4d. Reliable CLOSE bunches on 90, 91, 92 with wire round-trip verification
+        for (idx, (expected_ch, expected_seq)) in [(90, 3), (91, 2), (92, 2)].into_iter().enumerate()
+        {
+            let b = &sh_close[3 + idx];
+            assert_eq!(b.header.ch_index, expected_ch);
+            assert_eq!(b.header.ch_type, Ue3ChannelType::Actor);
+            assert!(!b.header.flags.b_open);
+            assert!(b.header.flags.b_close);
+            assert!(b.header.flags.b_reliable);
+            assert_eq!(b.header.ch_sequence, expected_seq);
+            assert_eq!(b.num_bits, 0);
+            assert!(b.data.is_empty());
+            let encoded = b.encode().unwrap();
+            let decoded_wire = Bunch::decode(&encoded).unwrap();
+            assert_eq!(decoded_wire, *b);
+        }
+
+        // Subsequent teardown RPCs (ServerStopFire / ServerForceStopFire / InterruptFiring) are idempotent no-ops
+        for extra_rpc in ["ServerStopFire", "ServerForceStopFire", "InterruptFiring"] {
+            let params = if extra_rpc == "InterruptFiring" {
+                vec![rpc_param("bServerFireFailed", Some(vec![NetValue::Bool(false)]))]
+            } else {
+                vec![]
+            };
+            let noop = session
+                .process_inbound_actor_bunch(
+                    55,
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![
+                            rpc_item(&schemas.device_fernando_inhand, extra_rpc, params).unwrap(),
+                        ],
+                    },
+                    schemas,
+                    &world,
+                )
+                .unwrap();
+            assert!(noop.is_empty(), "{extra_rpc} must be idempotent when no shield active");
+        }
+
+        // Re-activation allocates fresh channels (93, 94, 95) and unique_id = 189
+        let sh_open_2 = session
+            .process_inbound_actor_bunch(
+                55,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        assert_eq!(session.active_shield_channels, Some((93, 94, 95)));
+        let dec_dri_2 = ActorBunchCodec::decode_bunch(
+            &sh_open_2[1],
+            &schemas.rep_info_deployable,
+            Some(spawn_layout),
+        )
+        .unwrap();
+        assert!(dec_dri_2.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(189), .. }
+                if name == "r_nUniqueDeployableId"
+        )));
+    }
+
+    #[test]
+    fn test_flight041b_ultimate_hud_immortal_and_rmb_shield_hermetic() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        assert_eq!(schemas.deploy_shield_fernando.max_index, 46);
+        assert_eq!(schemas.rep_info_deployable.max_index, 45);
+        verify_flight041b_shield_and_immortal_with_schemas(&schemas);
+
+        // Also verify dynamic channel allocator wraps cleanly within 90..900
+        let mut session = ReplicationSession::new();
+        session.next_dynamic_channel_index = DYNAMIC_CHANNEL_MAX_EXCL - 1;
+        assert_eq!(session.allocate_dynamic_channel(), 899);
+        assert_eq!(session.allocate_dynamic_channel(), 90);
+        assert_eq!(session.allocate_dynamic_channel(), 91);
     }
 }

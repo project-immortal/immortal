@@ -1473,12 +1473,18 @@ pub fn encode_send_inventory_marshal(pawn_id: u8, rows: &[InventoryMarshalRow]) 
 pub struct CombatMessagePayload {
     pub combat_msg_type: u32,
     pub reserved_0: u32,
-    pub timestamp_tick: u32,
-    pub source_pawn_id: u32,
-    pub target_pawn_id: u32,
-    pub source_unk_u16: u16,
-    pub target_unk_u16: u16,
-    pub damage: i32,
+    pub loc_x: i16,
+    pub loc_y: i16,
+    pub instigator_pawn_id: i16,
+    pub instigator_kind: u8,
+    pub instigator_pad: u8,
+    pub attacker_pawn_id: i16,
+    pub attacker_kind: u8,
+    pub attacker_pad: u8,
+    pub target_pawn_id: i16,
+    pub target_owner_pawn_id: i16,
+    pub damage: i16,
+    pub secondary_damage: i16,
     pub damage_flags: u8,
     pub sentinel: [u8; 3],
     pub device_id: u32,
@@ -1489,21 +1495,28 @@ pub struct CombatMessagePayload {
 impl CombatMessagePayload {
     /// Constructs a `CombatMessagePayload` matching `CAP-05` hit telemetry defaults (`combat_msg_type=10963`, `effect_id=15207`).
     pub fn hit(
-        timestamp_tick: u32,
-        source_pawn_id: u32,
-        target_pawn_id: u32,
-        damage: i32,
+        loc_x: i16,
+        loc_y: i16,
+        source_pawn_id: i16,
+        target_pawn_id: i16,
+        damage: i16,
         device_id: u32,
     ) -> Self {
         Self {
             combat_msg_type: 10963,
             reserved_0: 0,
-            timestamp_tick,
-            source_pawn_id,
+            loc_x,
+            loc_y,
+            instigator_pawn_id: source_pawn_id,
+            instigator_kind: 0,
+            instigator_pad: 0,
+            attacker_pawn_id: source_pawn_id,
+            attacker_kind: 0,
+            attacker_pad: 0,
             target_pawn_id,
-            source_unk_u16: 105,
-            target_unk_u16: 105,
+            target_owner_pawn_id: target_pawn_id,
             damage,
+            secondary_damage: 0,
             damage_flags: 0,
             sentinel: [0xff, 0xff, 0xff],
             device_id,
@@ -1527,12 +1540,18 @@ pub fn encode_combat_message_marshal(msg: &CombatMessagePayload) -> Vec<u8> {
     // 44B BIN_BLOB
     payload.extend_from_slice(&msg.combat_msg_type.to_le_bytes());
     payload.extend_from_slice(&msg.reserved_0.to_le_bytes());
-    payload.extend_from_slice(&msg.timestamp_tick.to_le_bytes());
-    payload.extend_from_slice(&msg.source_pawn_id.to_le_bytes());
+    payload.extend_from_slice(&msg.loc_x.to_le_bytes());
+    payload.extend_from_slice(&msg.loc_y.to_le_bytes());
+    payload.extend_from_slice(&msg.instigator_pawn_id.to_le_bytes());
+    payload.push(msg.instigator_kind);
+    payload.push(msg.instigator_pad);
+    payload.extend_from_slice(&msg.attacker_pawn_id.to_le_bytes());
+    payload.push(msg.attacker_kind);
+    payload.push(msg.attacker_pad);
     payload.extend_from_slice(&msg.target_pawn_id.to_le_bytes());
-    payload.extend_from_slice(&msg.source_unk_u16.to_le_bytes());
-    payload.extend_from_slice(&msg.target_unk_u16.to_le_bytes());
+    payload.extend_from_slice(&msg.target_owner_pawn_id.to_le_bytes());
     payload.extend_from_slice(&msg.damage.to_le_bytes());
+    payload.extend_from_slice(&msg.secondary_damage.to_le_bytes());
     payload.push(msg.damage_flags);
     payload.extend_from_slice(&msg.sentinel);
     payload.extend_from_slice(&msg.device_id.to_le_bytes());
@@ -2936,9 +2955,10 @@ mod tests {
         ];
 
         let enc35 = encode_combat_message_marshal(&CombatMessagePayload::hit(
-            0x0dc4_ff01,
+            -255,
+            3524,
             174,
-            174,
+            105,
             35,
             10774,
         ));
@@ -2946,9 +2966,10 @@ mod tests {
         assert_eq!(enc35.as_slice(), &CAP05_SEQ37_DMG35);
 
         let enc40 = encode_combat_message_marshal(&CombatMessagePayload::hit(
-            0x0e37_fef1,
+            -271,
+            3639,
             174,
-            174,
+            105,
             40,
             10774,
         ));
@@ -2962,5 +2983,30 @@ mod tests {
         .try_encode_bits()
         .expect("encode MarshalPackage");
         assert_eq!(num_bits, 508);
+    }
+
+    #[test]
+    fn test_encode_combat_message_marshal_immortal_source_target_ids() {
+        let enc = encode_combat_message_marshal(&CombatMessagePayload::hit(
+            120,
+            -340,
+            65,
+            64,
+            450,
+            11481,
+        ));
+        assert_eq!(enc.len(), 59);
+        let blob = &enc[15..];
+        assert_eq!(i16::from_le_bytes([blob[0x08], blob[0x09]]), 120);
+        assert_eq!(i16::from_le_bytes([blob[0x0a], blob[0x0b]]), -340);
+        assert_eq!(i16::from_le_bytes([blob[0x0c], blob[0x0d]]), 65);
+        assert_eq!(i16::from_le_bytes([blob[0x10], blob[0x11]]), 65);
+        assert_eq!(i16::from_le_bytes([blob[0x14], blob[0x15]]), 64);
+        assert_eq!(i16::from_le_bytes([blob[0x16], blob[0x17]]), 64);
+        assert_eq!(i16::from_le_bytes([blob[0x18], blob[0x19]]), 450);
+        assert_eq!(
+            u32::from_le_bytes([blob[0x20], blob[0x21], blob[0x22], blob[0x23]]),
+            11481
+        );
     }
 }

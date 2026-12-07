@@ -1868,7 +1868,7 @@ async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchas
                     if dec.items.iter().any(|it| {
                         matches!(
                             it,
-                            ReplicatedItem::Property { name, value: NetValue::Int(99), .. }
+                            ReplicatedItem::Property { name, value: NetValue::Int(98), .. }
                                 if name == "r_nAmmoClipCount"
                         )
                     }) {
@@ -1881,7 +1881,7 @@ async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchas
                             it,
                             ReplicatedItem::Property {
                                 name,
-                                value: NetValue::Int(99),
+                                value: NetValue::Int(98),
                                 ..
                             } if name == "r_nInHandCurrentAmmo"
                         )
