@@ -771,12 +771,11 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
 
     let mut actor_open_bunches = BTreeMap::new();
     let mut actor_followup_bunches = BTreeMap::new();
-    let mut saw_send_inventory = false;
     let mut last_server_pkt_id = s6.packet_id;
-    while actor_open_bunches.len() < 23 || actor_followup_bunches.len() < 4 || !saw_send_inventory {
+    while actor_open_bunches.len() < 23 || actor_followup_bunches.len() < 4 {
         let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
             .await
-            .expect("Timeout waiting for UActorChannel opens (23 actor opens + 4 follow-ups + SEND_INVENTORY)")
+            .expect("Timeout waiting for UActorChannel opens (23 actor opens + 4 follow-ups)")
             .unwrap();
         let pkt = Ue3Packet::decode(&buf[..n]).unwrap();
         last_server_pkt_id = pkt.packet_id;
@@ -784,14 +783,7 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
             assert!(b.header.flags.b_reliable);
             match b.header.ch_type {
                 Ue3ChannelType::Control => {
-                    assert_eq!(b.num_bits, 3500);
-                    let msgs = ControlMessage::decode_all(&b.data, b.num_bits).unwrap();
-                    assert!(matches!(
-                        msgs.as_slice(),
-                        [ControlMessage::MarshalPackage { total_size: Some(433), chunk }]
-                            if chunk.len() == 433
-                    ));
-                    saw_send_inventory = true;
+                    panic!("NMT_Join must not emit premature Control bunches before actor opens");
                 }
                 Ue3ChannelType::Actor => {
                     if b.header.flags.b_open {
@@ -1345,7 +1337,59 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
             if name == "r_fServerTimeStamp" && *v >= 96.0
     )));
 
-    // 10. Send C->S ch=3 ServerMove (valid courtyard step) -> assert ClientAckGoodMove
+    // 9b. Send C->S ch=3 ServerAcknowledgePossession(DynamicChannel(5)) -> emits 3500-bit NMT_MarshalPackage (0x27) SEND_INVENTORY
+    let ack_possess_rep = pc_cache
+        .fields()
+        .find(|f| f.name == "ServerAcknowledgePossession")
+        .unwrap()
+        .rep_index;
+    let ack_possess_bunch = ActorBunchCodec::encode_to_bunch(
+        PLAYER_CONTROLLER_CHANNEL_INDEX,
+        0,
+        false,
+        pc_cache,
+        &ActorBunch {
+            open_header: None,
+            items: vec![ReplicatedItem::Rpc {
+                rep_index: ack_possess_rep,
+                name: "ServerAcknowledgePossession".to_string(),
+                params: vec![RpcParamValue {
+                    name: "P".to_string(),
+                    values: Some(vec![NetValue::Object(ObjectRef::DynamicChannel(
+                        PLAYABLE_PAWN_CHANNEL_INDEX,
+                    ))]),
+                }],
+            }],
+        },
+    )
+    .unwrap();
+    let mut c8b = Ue3Packet::new(prefix, client_pkt_id);
+    client_pkt_id += 1;
+    c8b.acks.push(s8.packet_id);
+    c8b.bunches.push(ack_possess_bunch);
+    client_socket.send(&c8b.encode().unwrap()).await.unwrap();
+
+    let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
+        .await
+        .expect("Timeout waiting for post-possession SEND_INVENTORY MarshalPackage")
+        .unwrap();
+    let s8b = Ue3Packet::decode(&buf[..n]).unwrap();
+    assert_eq!(s8b.acks, vec![client_pkt_id - 1]);
+    let inv_bunch = s8b
+        .bunches
+        .iter()
+        .find(|b| b.header.ch_type == Ue3ChannelType::Control)
+        .expect(
+            "Expected NMT_MarshalPackage (0x27) SEND_INVENTORY after ServerAcknowledgePossession",
+        );
+    assert_eq!(inv_bunch.num_bits, 3500);
+    let inv_msgs = ControlMessage::decode_all(&inv_bunch.data, inv_bunch.num_bits).unwrap();
+    assert!(matches!(
+        inv_msgs.as_slice(),
+        [ControlMessage::MarshalPackage { total_size: Some(433), chunk }] if chunk.len() == 433
+    ));
+
+    // 10. Send C->S ch=3 ServerMove (valid courtyard step) -> assert ClientAckGoodMove + idempotent SEND_INVENTORY refresh
     let move_rep = pc_cache
         .fields()
         .find(|f| f.name == "ServerMove")
@@ -1397,7 +1441,7 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
     .unwrap();
     let mut c9 = Ue3Packet::new(prefix, client_pkt_id);
     client_pkt_id += 1;
-    c9.acks.push(s8.packet_id);
+    c9.acks.push(s8b.packet_id);
     c9.bunches.push(valid_move_bunch);
     client_socket.send(&c9.encode().unwrap()).await.unwrap();
 
@@ -1406,12 +1450,25 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
         .expect("Timeout waiting for ClientAckGoodMove")
         .unwrap();
     let s9 = Ue3Packet::decode(&buf[..n]).unwrap();
+    assert_eq!(s9.bunches.len(), 2);
+    assert_eq!(
+        s9.bunches[0].header.ch_index,
+        PLAYER_CONTROLLER_CHANNEL_INDEX
+    );
     let s9_decoded = ActorBunchCodec::decode_bunch(&s9.bunches[0], pc_cache, None)
         .expect("ClientAckGoodMove must decode with 0 leftover bits");
     assert!(s9_decoded.items.iter().any(|it| matches!(
         it,
         ReplicatedItem::Rpc { name, .. } if name == "ClientAckGoodMove"
     )));
+    assert_eq!(s9.bunches[1].header.ch_type, Ue3ChannelType::Control);
+    assert_eq!(s9.bunches[1].num_bits, 3500);
+    let s9_inv_msgs =
+        ControlMessage::decode_all(&s9.bunches[1].data, s9.bunches[1].num_bits).unwrap();
+    assert!(matches!(
+        s9_inv_msgs.as_slice(),
+        [ControlMessage::MarshalPackage { total_size: Some(433), chunk }] if chunk.len() == 433
+    ));
 
     // 11. Send C->S ch=3 ServerMove (extreme teleport) -> assert ShortClientAdjustPosition
     let teleport_move_bunch = ActorBunchCodec::encode_to_bunch(
@@ -1468,6 +1525,12 @@ async fn run_exudp0_full_handshake_case(config: GameServerConfig) {
         .expect("Timeout waiting for ShortClientAdjustPosition")
         .unwrap();
     let s10 = Ue3Packet::decode(&buf[..n]).unwrap();
+    assert!(
+        !s10.bunches
+            .iter()
+            .any(|b| b.header.ch_type == Ue3ChannelType::Control),
+        "Subsequent ServerMove must not re-emit SEND_INVENTORY"
+    );
     let s10_decoded = ActorBunchCodec::decode_bunch(&s10.bunches[0], pc_cache, None)
         .expect("ShortClientAdjustPosition must decode with 0 leftover bits");
     assert!(s10_decoded.items.iter().any(|it| matches!(
@@ -1629,7 +1692,7 @@ async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchas
     let s5 = Ue3Packet::decode(&buf[..n]).unwrap();
     let s6 = ctrl_step!(ControlMessage::MapLoaded, false, Some(s5.packet_id));
 
-    // Join and drain initial 28 bunches (23 actor opens + 4 follow-ups + 1 SEND_INVENTORY)
+    // Join and drain initial 27 bunches (23 actor opens + 4 follow-ups)
     let mut c_join = Ue3Packet::new(prefix, pkt_id);
     pkt_id += 1;
     c_join.acks.push(s6.packet_id);
@@ -1639,7 +1702,7 @@ async fn test_exudp0_flame_lance_firing_drains_archway_fernando_and_item_purchas
     client_socket.send(&c_join.encode().unwrap()).await.unwrap();
     let mut init_count = 0usize;
     let mut last_srv = s6.packet_id;
-    while init_count < 28 {
+    while init_count < 27 {
         let n = timeout(Duration::from_millis(500), client_socket.recv(&mut buf))
             .await
             .unwrap()

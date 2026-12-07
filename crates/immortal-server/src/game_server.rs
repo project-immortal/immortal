@@ -572,6 +572,7 @@ impl GameServer {
         let mut staged_replication = session.replication.clone();
         let mut staged_reply_msgs: Vec<ControlMessage> = Vec::new();
         let mut staged_reply_actor_bunches: Vec<Bunch> = Vec::new();
+        let mut staged_post_actor_ctrl_msgs: Vec<ControlMessage> = Vec::new();
         let mut suppress_ack = false;
         let mut closed_channel_seq: Option<u32> = None;
 
@@ -677,7 +678,7 @@ impl GameServer {
                                                 &self.world,
                                             )?;
                                         staged_reply_actor_bunches.extend(move_replies);
-                                        staged_reply_msgs.extend(
+                                        staged_post_actor_ctrl_msgs.extend(
                                             staged_replication.take_pending_control_messages(),
                                         );
                                     }
@@ -745,10 +746,6 @@ impl GameServer {
                 );
                 staged_reply_actor_bunches
                     .extend(staged_replication.open_real_actor_channels(&self.schemas)?);
-                if staged_replication.playable_pawn_mode {
-                    staged_reply_msgs
-                        .push(staged_replication.build_send_inventory_control_message());
-                }
             } else if !staged_replication.real_channels_opened {
                 debug!(
                     "Client {} joined — waiting for prerequisites (map_loaded={}, acked={}/{})",
@@ -791,8 +788,11 @@ impl GameServer {
             session.phase = SessionPhase::MapLoaded;
         }
 
-        let mut reply_bunches =
-            Vec::with_capacity(staged_reply_msgs.len() + staged_reply_actor_bunches.len());
+        let mut reply_bunches = Vec::with_capacity(
+            staged_reply_msgs.len()
+                + staged_reply_actor_bunches.len()
+                + staged_post_actor_ctrl_msgs.len(),
+        );
         for reply_msg in staged_reply_msgs {
             let (bytes, num_bits) = reply_msg.try_encode_bits()?;
             reply_bunches.push(Bunch::control_with_bits(
@@ -802,6 +802,14 @@ impl GameServer {
             ));
         }
         reply_bunches.extend(staged_reply_actor_bunches);
+        for post_msg in staged_post_actor_ctrl_msgs {
+            let (bytes, num_bits) = post_msg.try_encode_bits()?;
+            reply_bunches.push(Bunch::control_with_bits(
+                session.next_ctrl_seq(),
+                num_bits,
+                bytes,
+            ));
+        }
 
         pack_ue3_replies(session, pkt.packet_id, reply_bunches)
     }
@@ -2152,8 +2160,11 @@ mod tests {
             .unwrap();
         let s0 = Ue3Packet::decode(&r0[0]).unwrap();
         assert_eq!(s0.acks, vec![0]);
-        // Within 45ms of open_real_actor_channels, no extra heartbeat should fire yet
-        assert!(s0.bunches.is_empty());
+        // Within 45ms of open_real_actor_channels, no extra heartbeat should fire yet;
+        // ServerAcknowledgePossession emits only the 3500-bit SEND_INVENTORY MarshalPackage.
+        assert_eq!(s0.bunches.len(), 1);
+        assert_eq!(s0.bunches[0].header.ch_type, Ue3ChannelType::Control);
+        assert_eq!(s0.bunches[0].num_bits, 3500);
 
         // Packet 1: ch=3 ServerSetSpectatorLocation + ServerUpdateCamera after >45ms
         tokio::time::sleep(std::time::Duration::from_millis(55)).await;

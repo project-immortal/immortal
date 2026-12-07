@@ -2720,6 +2720,8 @@ pub struct ReplicationSession {
     pub afk_enabled: bool,
     pub client_ping: i32,
     pub pending_control_messages: Vec<ControlMessage>,
+    pub send_inventory_sent: bool,
+    pub send_inventory_refreshed: bool,
 }
 
 impl Default for ReplicationSession {
@@ -2794,6 +2796,8 @@ impl ReplicationSession {
             afk_enabled: false,
             client_ping: 0,
             pending_control_messages: Vec::new(),
+            send_inventory_sent: false,
+            send_inventory_refreshed: false,
         }
     }
 
@@ -4316,6 +4320,15 @@ impl ReplicationSession {
                     self.acknowledged_possession = Some(*obj_ref);
                     self.player_possessed = true;
                     tracing::info!("✅ Client acknowledged pawn possession: {:?}", obj_ref);
+                    if self.playable_pawn_mode && !self.send_inventory_sent {
+                        self.send_inventory_sent = true;
+                        tracing::info!(
+                            "📦 Emitting NMT_MarshalPackage (0x27) SEND_INVENTORY (12 devices, PAWN_ID={}) post-possession",
+                            PLAYER_FERNANDO_PAWN_ID
+                        );
+                        self.pending_control_messages
+                            .push(self.build_send_inventory_control_message());
+                    }
                 }
             }
             (PLAYER_CONTROLLER_CHANNEL_INDEX, "ServerMove")
@@ -4436,6 +4449,14 @@ impl ReplicationSession {
                 res.accepted_location,
                 res.needs_correction
             );
+            if self.playable_pawn_mode && !self.send_inventory_refreshed {
+                self.send_inventory_refreshed = true;
+                tracing::info!(
+                    "📦 Refreshing NMT_MarshalPackage (0x27) SEND_INVENTORY on first ServerMove for UIHudSkills"
+                );
+                self.pending_control_messages
+                    .push(self.build_send_inventory_control_message());
+            }
         } else {
             tracing::debug!(
                 "C->S ServerMove #{}: ts={:.3} accepted={:?} phys={} corr={}",
