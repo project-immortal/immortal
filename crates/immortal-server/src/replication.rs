@@ -2003,6 +2003,20 @@ fn hermetic_rep_info_game_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                94,
+                REP_INFO_GAME_CLASS,
+                "r_nGlobalLoadoutChangeOverride",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
+                95,
+                REP_INFO_GAME_CLASS,
+                "r_nGlobalItemPurchaseOverride",
+                NetPropertyType::Int,
+                1,
+            ),
+            hermetic_prop(
                 114,
                 REP_INFO_GAME_CLASS,
                 "r_fMissionTime",
@@ -2087,6 +2101,13 @@ fn hermetic_rep_info_game_view() -> ClassNetCacheView {
                 1,
             ),
             hermetic_prop(
+                181,
+                REP_INFO_GAME_CLASS,
+                "r_bIsMission",
+                NetPropertyType::Bool,
+                1,
+            ),
+            hermetic_prop(
                 192,
                 REP_INFO_GAME_CLASS,
                 "r_eGameTimerState",
@@ -2142,6 +2163,19 @@ fn hermetic_rep_info_task_force_view() -> ClassNetCacheView {
 }
 
 fn hermetic_effect_manager_view() -> ClassNetCacheView {
+    let effect_list_entry_struct = NetPropertyType::Struct(NetStructKind::ScriptStruct {
+        name: "EffectListEntry".to_string(),
+        fields: vec![
+            hermetic_struct_field("nEffectGroupID", NetPropertyType::Int, 1),
+            hermetic_struct_field(
+                "byNumStacks",
+                NetPropertyType::Byte { enum_count: None },
+                1,
+            ),
+            hermetic_struct_field("fInitTimeRemaining", NetPropertyType::Float, 1),
+            hermetic_struct_field("nExtraInfo", NetPropertyType::Int, 1),
+        ],
+    });
     ClassNetCacheView::new(REP_INFO_EFFECT_MANAGER_CLASS, 31)
         .with_fields([
             hermetic_prop(17, "Actor", "Instigator", NetPropertyType::Object, 1),
@@ -2151,6 +2185,13 @@ fn hermetic_effect_manager_view() -> ClassNetCacheView {
                 "r_bRelevancyNotify",
                 NetPropertyType::Bool,
                 1,
+            ),
+            hermetic_prop(
+                25,
+                REP_INFO_EFFECT_MANAGER_CLASS,
+                "r_ManagedEffectList",
+                effect_list_entry_struct,
+                16,
             ),
             hermetic_prop(
                 29,
@@ -4369,6 +4410,24 @@ impl ReplicationSession {
                 )?,
                 prop_item(gri_cache, "r_bCanSpoolUlt", 0, NetValue::Bool(true))?,
                 prop_item(gri_cache, "r_bUltimatesLocked", 0, NetValue::Bool(false))?,
+                prop_item(
+                    gri_cache,
+                    "r_bIsMission",
+                    0,
+                    NetValue::Bool(!self.playable_pawn_mode),
+                )?,
+                prop_item(
+                    gri_cache,
+                    "r_nGlobalLoadoutChangeOverride",
+                    0,
+                    NetValue::Int(if self.playable_pawn_mode { 1 } else { 0 }),
+                )?,
+                prop_item(
+                    gri_cache,
+                    "r_nGlobalItemPurchaseOverride",
+                    0,
+                    NetValue::Int(if self.playable_pawn_mode { 1 } else { 0 }),
+                )?,
             ],
         };
         let seq = self.next_gri_seq();
@@ -5950,6 +6009,53 @@ impl ReplicationSession {
         Ok(vec![ch5_bunch, ch80_bunch])
     }
 
+    fn encode_shield_managed_effect_bunch(
+        &mut self,
+        schemas: &ActorReplicationSchemas,
+        active: bool,
+    ) -> Result<Bunch> {
+        let fx_cache = &schemas.effect_manager;
+        let seq = self.next_playable_effect_manager_seq();
+        let (group_id, stacks, time_remaining) = if active {
+            (64022, 1, -1.0f32)
+        } else {
+            (0, 0, 0.0f32)
+        };
+        ActorBunchCodec::encode_to_bunch(
+            PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX,
+            seq,
+            true,
+            fx_cache,
+            &ActorBunch {
+                open_header: None,
+                items: vec![prop_item(
+                    fx_cache,
+                    "r_ManagedEffectList",
+                    0,
+                    NetValue::Struct(vec![
+                        NetStructFieldValue {
+                            name: "nEffectGroupID".to_string(),
+                            values: vec![NetValue::Int(group_id)],
+                        },
+                        NetStructFieldValue {
+                            name: "byNumStacks".to_string(),
+                            values: vec![NetValue::Byte(stacks)],
+                        },
+                        NetStructFieldValue {
+                            name: "fInitTimeRemaining".to_string(),
+                            values: vec![NetValue::Float(time_remaining)],
+                        },
+                        NetStructFieldValue {
+                            name: "nExtraInfo".to_string(),
+                            values: vec![NetValue::Int(0x2303_0000)],
+                        },
+                    ]),
+                )?],
+            },
+        )
+        .map_err(Into::into)
+    }
+
     fn handle_shield_start(
         &mut self,
         ch_index: u32,
@@ -6241,6 +6347,9 @@ impl ReplicationSession {
             },
         )?;
 
+        // 6. Update ch=46: r_ManagedEffectList[0] = (64022, 1, -1.0, 0x23030000)
+        let ch46_update = self.encode_shield_managed_effect_bunch(schemas, true)?;
+
         Ok(vec![
             shield_open,
             dri_open,
@@ -6248,6 +6357,7 @@ impl ReplicationSession {
             shield_link_update,
             ch55_update,
             ch5_update,
+            ch46_update,
         ])
     }
 
@@ -6460,6 +6570,9 @@ impl ReplicationSession {
         let dri_close = self.encode_actor_channel_close_bunch(dri_ch);
         let fx_close = self.encode_actor_channel_close_bunch(fx_ch);
 
+        // 5. Update ch=46: clear r_ManagedEffectList[0] = (0, 0, 0.0, 0x23030000)
+        let ch46_clear = self.encode_shield_managed_effect_bunch(schemas, false)?;
+
         Ok(vec![
             ch55_update,
             ch5_update,
@@ -6467,6 +6580,7 @@ impl ReplicationSession {
             shield_close,
             dri_close,
             fx_close,
+            ch46_clear,
         ])
     }
 
@@ -7882,6 +7996,14 @@ mod tests {
         ));
         assert_eq!(immortal_net::actor_channel::enum_wire_bit_width(5), 2);
         assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_nGlobalLoadoutChangeOverride").unwrap(),
+            94
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_nGlobalItemPurchaseOverride").unwrap(),
+            95
+        );
+        assert_eq!(
             lookup_rep_index(&schemas.rep_info_game, "r_nMissionTimerStateChange").unwrap(),
             115
         );
@@ -7904,6 +8026,14 @@ mod tests {
         assert_eq!(
             lookup_rep_index(&schemas.rep_info_game, "r_eGameTimerState").unwrap(),
             192
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.rep_info_game, "r_bIsMission").unwrap(),
+            181
+        );
+        assert_eq!(
+            lookup_rep_index(&schemas.effect_manager, "r_ManagedEffectList").unwrap(),
+            25
         );
         assert_eq!(
             lookup_rep_index(&schemas.player_controller, "ServerPurchaseItem").unwrap(),
@@ -7933,6 +8063,7 @@ mod tests {
         verify_flight041h_ult_shield_mount_with_schemas(&schemas);
         verify_item_shop_and_gri_ult_flags(&schemas);
         verify_flight041j_gri_and_flame_lance_burn(&schemas);
+        verify_flight041k_gri_and_shield_effect(&schemas);
     }
 
     #[test]
@@ -8172,7 +8303,7 @@ mod tests {
             .unwrap();
         assert!(session.shield_barrier.is_some());
         assert!(session.active_shield_channels.is_some());
-        assert_eq!(sh_replies.len(), 6);
+        assert_eq!(sh_replies.len(), 7);
         assert!(sh_replies[0].header.flags.b_open);
 
         let _ = session
@@ -8808,7 +8939,7 @@ mod tests {
             .unwrap();
         assert_eq!(session.active_shield_channels, Some((90, 91, 92)));
         assert!(session.shield_barrier.is_some());
-        assert_eq!(sh_open.len(), 6);
+        assert_eq!(sh_open.len(), 7);
 
         let spawn_layout = ActorSpawnLayout {
             has_location: true,
@@ -9053,7 +9184,7 @@ mod tests {
         assert!(session.active_shield_channels.is_none());
         assert!(session.shield_barrier.is_none());
         assert!(session.dynamic_channel_sequences.is_empty());
-        assert_eq!(sh_close.len(), 6);
+        assert_eq!(sh_close.len(), 7);
 
         // 4a. ch=55: ClientStartCooldown(0.5) + ClientInterrupt(false) + r_Deployable=DynCh(0)
         assert_eq!(sh_close[0].header.ch_index, 55);
@@ -9252,8 +9383,8 @@ mod tests {
             let real = ActorReplicationSchemas::from_upk_dir(upk_dir).unwrap();
             let mut real_session = ReplicationSession::new();
             let gri_real = real_session.encode_gri_open_bunch(&real).unwrap();
-            assert_eq!(gri_real.num_bits, 416);
-            assert_eq!(gri_hermetic.num_bits, 416);
+            assert_eq!(gri_real.num_bits, 503);
+            assert_eq!(gri_hermetic.num_bits, 503);
             let decoded_real = ActorBunchCodec::decode_bunch(
                 &gri_real,
                 &real.rep_info_game,
@@ -9585,16 +9716,16 @@ mod tests {
             .unwrap();
         assert!(session.active_shield_channels.is_none());
         assert!(session.is_mounted);
-        // Shield teardown emits 6 bunches (ch55, ch5, ch90 destroy, 3 closes), followed by ch58 ClientStartMount + ch5 mount props
-        assert_eq!(mount_replies.len(), 8);
+        // Shield teardown emits 7 bunches (ch55, ch5, ch90 destroy, 3 closes, ch46 clear), followed by ch58 ClientStartMount + ch5 mount props
+        assert_eq!(mount_replies.len(), 9);
         let ch58_mount =
-            ActorBunchCodec::decode_bunch(&mount_replies[6], &schemas.device_mount, None).unwrap();
+            ActorBunchCodec::decode_bunch(&mount_replies[7], &schemas.device_mount, None).unwrap();
         assert!(ch58_mount.items.iter().any(|it| matches!(
             it,
             ReplicatedItem::Rpc { name, .. } if name == "ClientStartMount"
         )));
         let ch5_mount =
-            ActorBunchCodec::decode_bunch(&mount_replies[7], &schemas.pawn_fernando, None).unwrap();
+            ActorBunchCodec::decode_bunch(&mount_replies[8], &schemas.pawn_fernando, None).unwrap();
         assert!(ch5_mount.items.iter().any(|it| matches!(
             it,
             ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
@@ -9792,7 +9923,7 @@ mod tests {
             .unwrap();
         assert!(!session.is_mounted);
         assert!(session.active_shield_channels.is_some());
-        assert_eq!(mounted_shield.len(), 8);
+        assert_eq!(mounted_shield.len(), 9);
         let sh_dismount_pawn =
             ActorBunchCodec::decode_bunch(&mounted_shield[1], &schemas.pawn_fernando, None)
                 .unwrap();
@@ -10082,10 +10213,111 @@ mod tests {
         assert!(session.flame_lance_next_burn_tick_secs.is_none());
     }
 
+    fn verify_flight041k_gri_and_shield_effect(schemas: &ActorReplicationSchemas) {
+        let world = WorldCollisionScene::hermetic();
+        let mut session = ReplicationSession::new();
+        let open_bunches = session.open_real_actor_channels(schemas).unwrap();
+
+        // 1. GRI open bunch sets r_bIsMission=false, r_nGlobalLoadoutChangeOverride=1, r_nGlobalItemPurchaseOverride=1
+        let gri_open = open_bunches
+            .iter()
+            .find(|b| b.header.ch_index == GRI_CHANNEL_INDEX && b.header.flags.b_open)
+            .expect("missing ch=81 GRI open bunch");
+        let (_, gri_layout) = schemas.for_channel(GRI_CHANNEL_INDEX).unwrap();
+        let gri_dec =
+            ActorBunchCodec::decode_bunch(gri_open, &schemas.rep_info_game, Some(gri_layout))
+                .unwrap();
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Bool(false), .. }
+                if name == "r_bIsMission"
+        )));
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(1), .. }
+                if name == "r_nGlobalLoadoutChangeOverride"
+        )));
+        assert!(gri_dec.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, value: NetValue::Int(1), .. }
+                if name == "r_nGlobalItemPurchaseOverride"
+        )));
+
+        // 2. Shield start / stop emit ch=46 r_ManagedEffectList[0] matching CAP-05 117-bit ground truth
+        let sh_open = session
+            .process_inbound_actor_bunch(
+                SHIELD_DEVICE_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_fernando_inhand, "ServerStartFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        let ch46_start = sh_open
+            .iter()
+            .find(|b| b.header.ch_index == PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX)
+            .expect("expected ch=46 r_ManagedEffectList[0] on shield start");
+        assert_eq!(ch46_start.num_bits, 117);
+        assert_eq!(
+            ch46_start.data,
+            vec![
+                0x19, 0xc0, 0x42, 0x1f, 0x00, 0x20, 0x00, 0x00, 0x00, 0xf0, 0x17, 0x00, 0x60,
+                0x60, 0x04
+            ]
+        );
+        let dec_start =
+            ActorBunchCodec::decode_bunch(ch46_start, &schemas.effect_manager, None).unwrap();
+        assert!(dec_start.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, array_index: 0, .. }
+                if name == "r_ManagedEffectList"
+        )));
+
+        let sh_stop = session
+            .process_inbound_actor_bunch(
+                SHIELD_DEVICE_CHANNEL_INDEX,
+                &ActorBunch {
+                    open_header: None,
+                    items: vec![rpc_item(&schemas.device_fernando_inhand, "ServerStopFire", vec![]).unwrap()],
+                },
+                schemas,
+                &world,
+            )
+            .unwrap();
+        let ch46_stop = sh_stop
+            .iter()
+            .find(|b| b.header.ch_index == PLAYABLE_EFFECT_MANAGER_CHANNEL_INDEX)
+            .expect("expected ch=46 r_ManagedEffectList[0] clear on shield stop");
+        assert_eq!(ch46_stop.num_bits, 117);
+        assert_eq!(
+            ch46_stop.data,
+            vec![
+                0x19, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x60,
+                0x60, 0x04
+            ]
+        );
+        let dec_stop =
+            ActorBunchCodec::decode_bunch(ch46_stop, &schemas.effect_manager, None).unwrap();
+        assert!(dec_stop.items.iter().any(|it| matches!(
+            it,
+            ReplicatedItem::Property { name, array_index: 0, .. }
+                if name == "r_ManagedEffectList"
+        )));
+    }
+
+    #[test]
+    fn test_flight041k_gri_and_shield_effect_hermetic() {
+        let schemas = ActorReplicationSchemas::hermetic();
+        verify_flight041k_gri_and_shield_effect(&schemas);
+    }
+
     #[test]
     fn test_flight041j_gri_and_flame_lance_burn_hermetic() {
         let schemas = ActorReplicationSchemas::hermetic();
         verify_flight041j_gri_and_flame_lance_burn(&schemas);
+        verify_flight041k_gri_and_shield_effect(&schemas);
     }
 
     #[test]
