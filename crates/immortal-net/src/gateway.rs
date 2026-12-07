@@ -291,6 +291,30 @@ async fn handle_connection(
                     true,
                 );
 
+                if config.skip_match_invite {
+                    let queue_def_launching =
+                        create_mcts_queue_definition_frame(434, MAP_GAME_ID_SHOOTING_RANGE, 7);
+                    let queue_status_launching = create_mcts_queue_status_frame(434, 7, 0);
+                    let queue_state_update =
+                        create_mcts_queue_state_update_frame(878850364, 434, 7);
+
+                    write_tx
+                        .send(queue_def_launching)
+                        .await
+                        .map_err(|e| NetError::Io(std::io::Error::other(e.to_string())))?;
+                    write_tx
+                        .send(queue_status_launching)
+                        .await
+                        .map_err(|e| NetError::Io(std::io::Error::other(e.to_string())))?;
+                    write_tx
+                        .send(match_status_10.clone())
+                        .await
+                        .map_err(|e| NetError::Io(std::io::Error::other(e.to_string())))?;
+                    write_tx
+                        .send(queue_state_update)
+                        .await
+                        .map_err(|e| NetError::Io(std::io::Error::other(e.to_string())))?;
+                }
                 write_tx
                     .send(match_status_10)
                     .await
@@ -308,7 +332,7 @@ async fn handle_connection(
                     .await
                     .map_err(|e| NetError::Io(std::io::Error::other(e.to_string())))?;
                 info!(
-                    "Reactively dispatched MatchStatus 10, MapInstanceAssigned (0x{:08x}), LaunchMapInstance, and ChangeMap 0x847de68b upon champion selection from {}",
+                    "Reactively dispatched gate-0x140d39f1b sequence (QueryServers, QueueStatus 7, MatchStatus 10, 0x39d5ce77, MapInstanceAssigned 0x{:08x}, LaunchMapInstance, ChangeMap 0x847de68b) upon champion selection from {}",
                     MCTS_FUNCTION_ID_MAP_INSTANCE_ASSIGNED, peer_addr
                 );
             }
@@ -342,7 +366,7 @@ async fn handle_connection(
                 tokio::spawn(async move {
                     // Calibrated settling cadence: give client HUD time to finish scene and vendor loading before match launch
                     let settle_delay_ms = if cfg.skip_match_invite {
-                        cfg.post_login_settle_delay_ms.min(150)
+                        cfg.post_login_settle_delay_ms.min(350)
                     } else {
                         cfg.post_login_settle_delay_ms
                     };
@@ -480,6 +504,10 @@ async fn handle_connection(
                         }
                     }
 
+                    if transition_flag.load(Ordering::SeqCst) {
+                        return;
+                    }
+
                     // Ground truth from cleanroom decompiler analysis (RCA MISSION-2026-IMMORTAL-RCA-QUEUE-STATE-001):
                     // QUEUE_STATUS (0x2cdbafe1) only updates Token 36 and 912 in FUN_1400e7500, discarding Token 1646.
                     // Token 1646 (MCTS_TOKEN_QUEUE_STATE) is parsed EXCLUSIVELY by FUN_1400e5c50 under OnQueryServers
@@ -508,9 +536,6 @@ async fn handle_connection(
                     // In ShippingPC-ChaosGame.exe: FUN_1400caf60 line 1400cb238 asserts MatchLobby->QueueId != 0
                     // before processing 0x39d5ce77 and copying QueueState = 7 to [UTgMatchLobby + 0x1d8].
                     // Therefore, MATCH_STATUS 10 (which transitions QueueId from 0 to 434) MUST be dispatched FIRST.
-                    if transition_flag.load(Ordering::SeqCst) {
-                        return;
-                    }
 
                     let bot_id = if cfg.skip_match_invite {
                         BOT_ID_FERNANDO
@@ -845,8 +870,8 @@ mod tests {
         assert!(read_res.is_ok(), "timed out waiting for ChangeMap");
         assert!(saw_change_map, "expected ChangeMap frame");
         assert!(
-            elapsed < std::time::Duration::from_millis(500),
-            "expected ChangeMap within 500ms in skip_match_invite mode, got {:?}",
+            elapsed < std::time::Duration::from_millis(700),
+            "expected ChangeMap within 700ms in skip_match_invite mode, got {:?}",
             elapsed
         );
         assert!(
@@ -874,6 +899,92 @@ mod tests {
                 .any(|w| w == MCTS_FUNCTION_ID_MAP_INSTANCE_ASSIGNED.to_le_bytes()),
             "expected MapInstanceAssigned frame"
         );
+
+        drop(stream);
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_auth_gateway_reactive_fast_path_emits_query_servers_and_queue_state_before_change_map() {
+        let config = AuthGatewayConfig {
+            bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            post_login_settle_delay_ms: 2000,
+            skip_match_invite: true,
+            ..Default::default()
+        };
+        let gateway = AuthGateway::bind_with_config(config).await.unwrap();
+        let addr = gateway.local_addr().unwrap();
+        let handle = gateway.spawn().unwrap();
+
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+
+        // Step 1: Client Auth Request / Hello (405 bytes, flags 0x0000)
+        let mut hello = Vec::with_capacity(4 + MCTS_CLIENT_AUTH_REQUEST_LEN as usize);
+        hello.extend_from_slice(&MCTS_CLIENT_AUTH_REQUEST_LEN.to_le_bytes());
+        hello.extend_from_slice(&MCTS_CLIENT_AUTH_REQUEST_FLAGS.to_le_bytes());
+        hello.resize(4 + MCTS_CLIENT_AUTH_REQUEST_LEN as usize, 0);
+        stream.write_all(&hello).await.unwrap();
+
+        let mut hello_resp = [0u8; 24];
+        stream.read_exact(&mut hello_resp).await.unwrap();
+
+        // Step 2: Client SendLogin (1117 bytes, flags 0x0000)
+        let mut login = Vec::with_capacity(4 + MCTS_CLIENT_CRYPTO_TICKET_LEN as usize);
+        login.extend_from_slice(&MCTS_CLIENT_CRYPTO_TICKET_LEN.to_le_bytes());
+        login.extend_from_slice(&MCTS_CLIENT_CRYPTO_TICKET_FLAGS.to_le_bytes());
+        login.resize(4 + MCTS_CLIENT_CRYPTO_TICKET_LEN as usize, 0);
+        stream.write_all(&login).await.unwrap();
+
+        // Step 3: Send 6 post-login frames; the 6th carries BOT_ID_FERNANDO to trigger the reactive fast-path
+        // immediately before the 350ms timer fires.
+        for i in 0..6u8 {
+            let mut post_login = Vec::with_capacity(8);
+            post_login.extend_from_slice(&4u16.to_le_bytes());
+            post_login.extend_from_slice(&0u16.to_le_bytes());
+            if i == 5 {
+                post_login.extend_from_slice(&(BOT_ID_FERNANDO as u16).to_le_bytes());
+                post_login.extend_from_slice(&[0u8; 2]);
+            } else {
+                post_login.extend_from_slice(&[0u8; 4]);
+            }
+            stream.write_all(&post_login).await.unwrap();
+        }
+
+        let mut received = Vec::new();
+        let read_res = tokio::time::timeout(tokio::time::Duration::from_secs(2), async {
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                received.extend_from_slice(&buf[..n]);
+                if received
+                    .windows(4)
+                    .any(|w| w == MCTS_FUNCTION_ID_CHANGE_MAP.to_le_bytes())
+                {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(read_res.is_ok(), "timed out waiting for reactive ChangeMap");
+
+        let query_pos = received
+            .windows(4)
+            .rposition(|w| w == MCTS_FUNCTION_ID_QUERY_SERVERS.to_le_bytes())
+            .expect("expected QueryServers frame before ChangeMap");
+        let queue_state_pos = received
+            .windows(4)
+            .position(|w| w == 0x39d5_ce77u32.to_le_bytes())
+            .expect("expected 0x39d5ce77 QueueState update before ChangeMap");
+        let change_map_pos = received
+            .windows(4)
+            .position(|w| w == MCTS_FUNCTION_ID_CHANGE_MAP.to_le_bytes())
+            .expect("expected ChangeMap frame");
+
+        assert!(query_pos < change_map_pos);
+        assert!(queue_state_pos < change_map_pos);
 
         drop(stream);
         handle.shutdown().await.unwrap();
