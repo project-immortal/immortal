@@ -37,7 +37,7 @@ Ensure your development workstation meets the required system specifications and
 | **Rust Components** | clippy, rustfmt | `rustup component add clippy rustfmt` | Strict linting (`-D warnings`) & formatting |
 | **Node.js** | Node.js v24+ | `node --version && pnpm --version` | Documentation automation & harness tooling |
 | **Java Runtime** | OpenJDK 21 | `java -version` | AST analysis, Ghidra integration & schemas |
-| **REA CLI** | REA CLI v6.8.0 | `rea --version` | Native cleanroom reverse engineering assistant |
+| **REA CLI** | REA CLI v6.9.0+ | `rea --version` | Native cleanroom reverse engineering assistant |
 | **mdBook Toolchain** | mdbook & mdbook-mermaid | `cargo install mdbook mdbook-mermaid` | Architectural documentation rendering |
 | **Steam Paladins Path** | Paladins v8.1+ | See `PALADINS_INSTALL_PATH` below | BYOD asset extraction source |
 
@@ -49,8 +49,11 @@ Project Immortal requires a valid, legally acquired installation of *Paladins: C
 # For default Steam library locations:
 export PALADINS_INSTALL_PATH="$HOME/.steam/steam/steamapps/common/Paladins"
 
-# For secondary or dedicated drive mounts:
-# export PALADINS_INSTALL_PATH="/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins"
+# For secondary or custom Steam library mounts:
+# export PALADINS_INSTALL_PATH="/path/to/SteamLibrary/steamapps/common/Paladins"
+# export IMMORTAL_UPK_DIR="$PALADINS_INSTALL_PATH/ChaosGame/CookedPCConsole"
+# export IMMORTAL_DIRTYROOM="/path/to/dirtyroom/paladins_8.1.5839.0"
+# export IMMORTAL_STATE_DIR=".dirtyroom/state"
 
 # Verify the ChaosGame asset directory exists:
 ls -d "$PALADINS_INSTALL_PATH/ChaosGame/CookedPCConsole"
@@ -74,16 +77,22 @@ cargo test --workspace
 RUST_BACKTRACE=1 cargo test --workspace -- --nocapture
 ```
 
-The workspace suite completes across all crates (`immortal-core`, `immortal-extract`, `immortal-net`, `immortal-server`) in sub-second time (<0.10s).
+The workspace suite executes across all 5 crates (`immortal-core`, `immortal-entities`, `immortal-extract`, `immortal-net`, `immortal-server`), with unit tests completing in sub-second time and the full loopback integration suite completing in ~1–2s.
 
-### Strict Quality & Lint Gates
+### Strict Quality, Modularity & Command Test Gates
 
 ```bash
 # Strict clippy check with warnings treated as hard errors
-cargo clippy --workspace -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 
 # Code formatting compliance
 cargo fmt --all -- --check
+
+# Verify crate DAG boundaries & modularity fitness
+python3 scripts/ci/check_modularity.py
+
+# Run hermetic Python workspace command tests
+pytest .agents/commands/tests/
 ```
 
 ---
@@ -102,8 +111,14 @@ agyis verify
 
 ### Ledger Validation
 
-The verification runner checks the following files:
-- `.agents/ledger/obligation_ledger.json`: Typed REA 6.9.0+ obligation ledger validated via `rea build-reconstruction-obligation-ledger` (and `obligations.json` / `manifest.json` / `evidence_bundle.json` for legacy summary compatibility).
+Author new claims in `.agents/ledger/slices/*.json` and compile unified ledger outputs before verifying:
+
+```bash
+python3 scripts/ci/generate_ledger.py
+```
+
+The verification runner checks the following generated files:
+- `.agents/ledger/obligation_ledger.json`: Typed REA 6.9.0+ obligation ledger validated via `rea build-reconstruction-obligation-ledger` (alongside `obligations.json` / `manifest.json` / `evidence_bundle.json` and `docs/specs/CLEANROOM_LEDGER.md`).
 - `.agents/ledger/evidence_bundle.json`: Confirms immutable SHA-256 cryptographic digests of dirty-room observations without storing copyrighted binaries in git.
 
 ---
@@ -117,9 +132,12 @@ The verification runner checks the following files:
 
 ### Extracting Local Assets
 
-Run the extraction examples and tests via `immortal-extract` (note: `immortal-extract` is a library crate exposing examples rather than a standalone binary target):
+Run the extraction CLI (`immortal-upk` / `agyis upk`) and examples via `immortal-extract`:
 
 ```bash
+# Inspect UPK packages and assembly.dat via the immortal-upk CLI or agyis upk
+cargo run -p immortal-extract --bin immortal-upk -- summary "$IMMORTAL_UPK_DIR/TgGame.upk"
+
 # Run UPK package inspection & extraction examples against local CookedPCConsole UPKs
 cargo run -p immortal-extract --example smoke_extract_fernando
 cargo run -p immortal-extract --example extract_weapon_flame_lance
@@ -134,8 +152,8 @@ Extracted assets are written directly to `assets/extracted/` which is ignored by
 Build and preview the mdBook documentation locally:
 
 ```bash
-# Build the static book
-mdbook build docs
+# Build and test the static book (including Rust doc tests)
+mdbook build docs && mdbook test docs
 
 # Serve documentation with live reloading on http://localhost:3000
 mdbook serve docs --open

@@ -1,0 +1,553 @@
+{
+  "slice": "ue3_udp",
+  "title": "UE3 UDP Transport, Actor Replication & Crypto",
+  "obligations": [
+    {
+      "id": "OBL-UDP-001",
+      "subject": "pcom_6byte_outer_prefix",
+      "claim": "Standalone UDP 7777 datagrams strip 6-byte PComNetConn outer prefix at 0x140bc8770",
+      "evidence_criteria": "EV-BIN-001 + Flight 034/035 live client captures",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "PComNetConn 6-byte outer UDP prefix stripping",
+        "application_layer": "protocol",
+        "family": "ue3-udp",
+        "target": {
+          "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/udp/pcom_prefix.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/udp/pcom_prefix.rs",
+          "symbol": "PcomPrefix"
+        },
+        "parser_type": {
+          "parser": "PcomPrefix::parse",
+          "schema": "pcom_6b_prefix",
+          "domain_type": "PcomPrefix"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_001",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_001",
+          "claim_id": "OBL-UDP-001",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-001"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 8: UDP PCom Connection Framing & Zero-Prefix Standard",
+          "fields": {
+            "Behavioral Requirement": "Packets delivered to `UNetConnection::ReceivedPacket` (`0x140b36586`) prior to session encryption begin with a zero-prefixed outer header. *(Superseded for inner byte-6/byte-7 framing by Claim 16 / `OBL-UDP-002`; the 6-byte outer `PComNetConn` prefix rule is preserved under Claim 15 & Claim 16.)*",
+            "Evidence Reference": "`EV-BIN-001` (`0x140b36586` outer header check) and live packet exchange log.",
+            "Cleanroom Implementation": "Superseded by `crates/immortal-net/src/bitstream/mod.rs`, `crates/immortal-net/src/udp/mod.rs` (`Ue3Packet`), and `crates/immortal-server/src/server/mod.rs`.",
+            "Verification Gate": "`cargo test --all` (`test_flight034_full_staged_udp_handshake_to_welcome_and_join`).",
+            "Status": "\ud83d\udfe2 Verified (Superseded by Claim 16)."
+          }
+        },
+        {
+          "heading": "Claim 15: PComNetConn UDP 7777 Outer 6-Byte Prefix Stripping",
+          "fields": {
+            "Behavioral Requirement": "Datagrams delivered to UDP port `7777` carry a 6-byte `PComNetConn` outer prefix: byte 0 (`0x00`), byte 1 monotonic QPC-seeded connection tag, and bytes 2..5 big-endian connection cookie. `ShippingPC-ChaosGame.exe` unconditionally strips the first 6 bytes in `UPComNetConn::ReceivedRawPacket` (`0x140bc8770`) before passing the remaining bytes to `UNetConnection::ReceivedRawPacket` (`0x140b37100`). Echoing the client's 6-byte `pcom_prefix` (`[0x00, token[0..5]]`) on server-to-client datagrams is accepted unconditionally by `0x140bc8770` and maintains prefix-echo symmetry. *(Note: The legacy byte-6 sequence / byte-7 control flags / unconditional trailing `0x01` description previously cited here is superseded by Claim 16 / `OBL-UDP-002`.)*",
+            "Evidence Reference": "`EV-BIN-001` (`ShippingPC-ChaosGame.exe` `0x140bc8770`, `0x140bd48e0`, `0x140b37100`, `0x140b36500`), Flight 033/034 live client captures (`EV-LOG-002`), and `EV-NET-002`.",
+            "Cleanroom Implementation": "`crates/immortal-net/src/udp/mod.rs` (`Ue3Packet::pcom_prefix`) and `crates/immortal-server/src/server/mod.rs` (`ClientSession::pcom_prefix`, `handle_ue3_pcom_datagram`).",
+            "Verification Gate": "`cargo test --all` (`test_golden_flight034_udp_bitstream_roundtrip`, `test_flight034_full_staged_udp_handshake_to_welcome_and_join`, `test_game_server_pcom_driver_loopback_integration`).",
+            "Status": "\ud83d\udfe2 Verified (Outer 6-byte prefix retained; inner bitstream governed by Claim 16)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-UDP-002",
+      "subject": "ue3_bitpacked_handshake_7stage",
+      "claim": "LSB-first UE3 FInBunch/Ue3Packet codec and 7-stage Control Channel 0 handshake -> NMT_Welcome",
+      "evidence_criteria": "EV-BIN-001 + Flight 034 Packets 0..2 + Flight 035 24ms handshake",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "UE3 bit-packed FInBunch/Ue3Packet and 7-stage handshake",
+        "application_layer": "protocol",
+        "family": "ue3-udp",
+        "target": {
+          "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/bitstream/reader.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/bitstream/reader.rs",
+          "symbol": "BitReader"
+        },
+        "parser_type": {
+          "parser": "BitReader::read_bits",
+          "schema": "ue3_v893_bitstream",
+          "domain_type": "BitReader"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_002",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_002",
+          "claim_id": "OBL-UDP-002",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-002"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-002"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 9: UDP Initial Connection Datagram & Pawn Replication",
+          "fields": {
+            "Behavioral Requirement": "Initial connection framing and pawn replication attributes (`TgPawn_Fernando`, 4600 HP, weapon device 10774). *(Superseded for UDP 7777 wire framing and staged handshake sequence by Claim 16; the simulated prototype previously in `crates/immortal-server/src/replication/mod.rs` has been replaced and authentic post-`NMT_Join` Actor Channel bit-packing is now verified live under Claim 18 / `OBL-UDP-004`.)*",
+            "Evidence Reference": "`EV-NET-002` and `EV-BIN-001`.",
+            "Cleanroom Implementation": "Superseded by `crates/immortal-server/src/server/mod.rs` and `crates/immortal-server/src/replication/mod.rs`.",
+            "Verification Gate": "`cargo test --all`.",
+            "Status": "\ud83d\udfe2 Superseded (Wire layout superseded by Claim 16 & [`UACTOR_CHANNEL_WIRE_SPEC.md`](UACTOR_CHANNEL_WIRE_SPEC.md); live `UActorChannel` replication verified under Claim 18 / `OBL-UDP-004` in Flight 037; `UNK-CRYPTO-001` Mathematically Bounded / Archived)."
+          }
+        },
+        {
+          "heading": "Claim 16: UE3 Bit-Packed `FInBunch`/`Ue3Packet` Codec & Complete Staged UDP 7777 Handshake",
+          "fields": {
+            "Behavioral Requirement": "After the 6-byte `PComNetConn` outer prefix is stripped, every UDP 7777 payload is an LSB-first UE3 `FBitReader`/`FBitWriter` bitstream terminated by a trailing single `1` stop bit and zero-padded to the byte boundary (`last_byte == 0x00` is rejected). With `bUsePacketHeader (+0xb0fc) == 0`, each packet begins with 14-bit `PacketId` (`MAX_PACKETID = 0x4000`, server 0-based) followed by zero or more ACK records (`IsAck = 1`, 14-bit `AckPacketId`) and bit-packed `FInBunch` records (`IsAck = 0`, `bControl`, optional `bOpen`/`bClose`, `bReliable`, 11-bit `ChIndex` [`MAX_CHANNELS = 0x800`], optional 10-bit 1-based `ChSequence` [`MAX_CHSEQUENCE = 0x400`], optional 3-bit `ChType` [`CHTYPE_MAX = 8`: `None=0, Control=1, Actor=2, File=3, Voice=4, Marshal=5`], variable-width `BunchDataBits = SerializeInt(MaxPacket * 8)`, and LSB-first payload bits). For standard UDP (`?exudp=0`/omitted), `MaxPacket = 0x240` (`576` bytes = `4608` bits), yielding a 12-bit length field for `512..=4095` bits (13-bit for `< 512` or `4096..=4607`); `?exudp>=1` uses `MaxPacket = 0x1F0` (`496` bytes = `3968` bits). Channel 0 (`CHTYPE_Control = 1`) executes the 7-stage Paladins control handshake: `0x1A NMT_HandshakeStart(u32)` -> `0x1B NMT_HandshakeChallenge(u32)` -> `0x1C NMT_HandshakeResponse(u32)` validated via signed `i32` `%d` formatting of `\"895fcf626f55798667e4e94cb7a636af %d\"` through MSB-first CRC32 (`0x04C11DB7`) over UTF-16LE code units -> `0x1D NMT_HandshakeComplete()` -> `0x20 NMT_ServerAuthRequest()` -> `0x1F NMT_ClientAuthRequest(ServerSteamId=0, 4\u00d7u32=0)` (zero-SteamId bypass) -> `0x00 NMT_Hello(u32 MinNetVer=9189, u32 NetVer=10897, u32 IsLittleEndian=1)` -> `0x03 NMT_Challenge(u32, FString)` -> `0x04 NMT_Netspeed(u32)` + `0x05 NMT_Login(FString Response, FString URL, u64 UniqueId, u64 PortalId)` -> `0x01 NMT_Welcome(bare \"Shootingrange_P\", \"TgGame.TgGame_Paladins_ShootingRange\")` -> `0x09 NMT_Join()`. Server Channel 0 replies use `bOpen = false, bClose = false, bReliable = true`, 1-based `ChSequence`, piggyback `ACK(client_packet_id)`, suppress ACK-of-ACK storms on pure ACK packets, and hold Actor Channel (`ChIndex = 3`) traffic cleanly at `SessionPhase::Replicating` until `UNK-UDP-004` is resolved.",
+            "Evidence Reference": "`EV-BIN-001` (`0x140b37100` `ev_c5ac8b37...`, `0x140b36500` `ev_f2751ca2...`, `0x140b36ee0` `ev_fc255f3b...`, `0x140b4deb0` `ev_16b7bab4...`, `0x140b34be0` `ev_6a824879...`, `0x140da9f10` `ev_f845fdac...`, `0x140861d20` `ev_460eeaf4...`, `0x1401c1ce0` `ev_c53d0936...`, `0x1401d7650` `ev_c3b6bec9...`, `0x140b557f0` `ev_bd3ab810...`, `0x140b26e20` `ev_ab60abce...`, `0x140bba970` `ev_4057ff18...`, `0x140b533b0` `ev_c507048e...`, `0x140d4d700`), `EV-LOG-002` (Flight 034 live client UDP Packets 0..2), `EV-NET-002`, and `EV-LOG-003`.",
+            "Cleanroom Implementation": "`crates/immortal-net/src/bitstream/mod.rs`, `crates/immortal-net/src/udp/mod.rs`, `crates/immortal-net/src/lib.rs`, `crates/immortal-server/src/server/mod.rs`, `crates/immortal-server/src/replication/mod.rs`.",
+            "Verification Gate": "`cargo test --all` (`test_golden_flight034_udp_bitstream_roundtrip`, `test_golden_server_handshake_packets_bit_parity`, `test_flight034_full_staged_udp_handshake_to_welcome_and_join`, `test_game_server_pcom_driver_loopback_integration`).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-UDP-005",
+      "subject": "pcom_exudp_max_packet_bits",
+      "claim": "MaxPacket=0x240 (4608 bits) for standard UDP and 0x1F0 (3968 bits) for ?exudp>=1",
+      "evidence_criteria": "EV-BIN-001 (0x140d4d700, 0x140bba970) + Flight 034 Packet 0",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "PComNetDriver MaxPacket 0x240 vs 0x1F0 (?exudp>=1)",
+        "application_layer": "protocol",
+        "family": "ue3-udp",
+        "target": {
+          "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/udp/packet.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/udp/packet.rs",
+          "symbol": "Ue3Packet::decode_with_max_bits"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_005",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_005",
+          "claim_id": "OBL-UDP-005",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-005"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-005"
+          }
+        }
+      },
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-UDP-003",
+      "subject": "dedicated_10byte_prefix_and_marshal_channel",
+      "claim": "Flights 037-041 Verified Live (7836d9c / b366725): post-NMT_Join NMT_UsesOpt/0x2D + NMT_Have + 0x2A handshake and Ch 0 0x27 NMT_MarshalPackage (12-row SEND_INVENTORY + 44B COMBAT_MESSAGE) accepted by retail 8.1.5839.0 with 0 errors; CAP-04 (3,898/3,898 UDP 7000 packets) and CAP-05 (14,122/14,131 packets, 114 CMarshal msgs, 0 leftover bytes) decoded.",
+      "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + CAP05_INTERACTIVE_ORACLE_REPORT.md + EV-BIN-001 + EV-NET-003 + EV-NET-005 + EV-LOG-004 + EV-ORACLE-001 + EV-PCAP-004 + EV-LOG-007 + EV-PCAP-005 + EV-LOG-008 + EV-LOG-009 + Flight 041 live run (7836d9c)",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Dedicated 10-byte prefix, NMT_Uses*/NMT_Have/0x2A and 0x27 Marshal",
+        "application_layer": "protocol",
+        "family": "ue3-udp",
+        "target": {
+          "artifact_sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/udp/pcom_prefix.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "live-observation",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/udp/pcom_prefix.rs",
+          "symbol": "DedicatedControlFrame"
+        },
+        "parser_type": {
+          "parser": "Ue3Packet::decode_with_max_bits",
+          "schema": "ue3_v893_control_marshal",
+          "domain_type": "Ue3Packet"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+            "location": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_003",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_003",
+          "claim_id": "OBL-UDP-003",
+          "command": "cargo test --workspace",
+          "authority": "live-observation",
+          "status": "pass",
+          "result_evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-003"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-003"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 17: Dedicated Server Extended UDP 10-Byte Prefix, `NMT_Uses*` / `NMT_Have`, Opcode `0x2A`, and Channel 1 `UMarshalChannel`",
+          "fields": {
+            "Evidence Reference": "`EV-NET-003` (`CAP-01`, 46,252 packets), `EV-NET-005` (`CAP-03`), `EV-LOG-004` (`CAP-01_Launch.log` lines 1400\u20131416), `EV-BIN-001` (`0x140b4deb0`, `0x140b35cf0`, `0x140b55f20`, `0x140d50310`, `0x1400dcac0`), `EV-ORACLE-001`, `EV-PCAP-004`, `EV-LOG-007`, Flight 037 (`32de2e0`), and `UACTOR_CHANNEL_WIRE_SPEC.md`. *(Correction: `CAP03_FRAMING_INVESTIGATION_REPORT.md` previously mislabeled S->C Seq 28 Frame 14659 as C->S `NMT_MapLoaded` and misattributed Salsa20 keystream reuse on Frames 14612/14613 to a Seq 1 session token barrier.)*",
+            "Cleanroom Implementation": "`crates/immortal-net/src/udp/mod.rs` (`PcomPrefix::Dedicated`, `ControlMessage` variants `0x07`, `0x08`, `0x27`, `0x29`, `0x2A`, `0x2B`, `0x2C`, `0x2D`), `crates/immortal-server/src/server/mod.rs`, and `.agents/commands/lib/pcapng.py`.",
+            "Verification Gate": "`cargo test --all`, `UACTOR_CHANNEL_WIRE_SPEC.md` bit-exact `CAP-04` / Retail Oracle parity (`3,898/3,898` packets, `0` errors), and Flight 037 live run (`9` actor channels `ch=3, 4, 5, 45, 46, 57, 61, 80, 81` + `3` follow-ups accepted by retail `8.1.5839.0` with `0` errors).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0 \u2014 **Flight 037 Live Verified**: post-`NMT_Join` `NMT_UsesOpt`/`0x2D` + `NMT_Have` + `0x2A` unlocks `9` `UActorChannel` opens `ch=3, 4, 5, 45, 46, 57, 61, 80, 81` + `3` follow-ups accepted with `0` errors, rendering archway Fernando (`ch=4`) and playable `PlayerWalking` (`Hard(915)`) Fernando (`ch=5`) streaming `465` live `ServerMove`s grounded at `(-224.0, 0.0, 195.0)`)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-UDP-004",
+      "subject": "actor_channel_bitpacked_replication",
+      "claim": "Flights 037-041 Verified Live (7836d9c / b366725, 237/237 Rust workspace tests): bit-exact FClassNetCache / UActorChannel codec (immortal-extract, immortal-net, immortal-server) opens 9 core channels (ch=3, 4, 5, 45, 46, 57, 61, 80, 81) + 12 TgDevice channels (ch=48..56, 58..60) + RMB Shield deployables (Default__TgDeploy_ShieldFernando, Default__TgRepInfo_Deployable, TgEffectManager.r_ManagedEffectList[0]), 2-bit TG_REP_DEVICE_STATE (0x1401f00f0), unified damage/HP (Health(35) + r_CurrentPropValues[19]) + PROP_IDX_POWER_POOL (r_CurrentPropValues[2] synced with PRI r_nUltimateCharge), and live ServerMove/WorldCollisionScene with CAP-04 & CAP-05 parity.",
+      "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + CAP05_INTERACTIVE_ORACLE_REPORT.md + EV-UPK-006 + EV-UPK-007 + EV-ORACLE-001 + EV-PCAP-004 + EV-LOG-007 + EV-PCAP-005 + EV-LOG-008 + EV-LOG-009 + Flight 041 live run (7836d9c)",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Bit-packed UActorChannel & 12-device combat replication (Flight 041)",
+        "application_layer": "protocol",
+        "family": "ue3-udp",
+        "target": {
+          "artifact_sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-server/src/replication/schemas/mod.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "live-observation",
+        "required_verifier_authority": "live-observation",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-server/src/replication/schemas/mod.rs",
+          "symbol": "ActorReplicationSchemas"
+        },
+        "parser_type": {
+          "parser": "ActorReplicationSchemas::from_upk_dir",
+          "schema": "ue3_v893_actor_channel",
+          "domain_type": "ActorReplicationSchemas"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+            "location": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_004",
+            "case_kind": "positive",
+            "authority": "live-observation",
+            "evidence_ids": [
+              "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_004",
+          "claim_id": "OBL-UDP-004",
+          "command": "cargo test --workspace",
+          "authority": "live-observation",
+          "status": "pass",
+          "result_evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-004"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-004"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 18: Dedicated Server Actor Channel Replication & Pawn Carving",
+          "fields": {
+            "Behavioral Requirement": "Reconstruct and verify post-`NMT_Join` bit-packed `UActorChannel` (`ChIndex >= 3`, `CHTYPE_Actor = 2`) serialization (`UPackageMapLevel::SerializeObject` / `SerializeName`, `SerializeCompressedVector` with `BitsMinus1 = Bits - 1`, `SerializeCompressedRotator`, `FClassNetCache` `RepIndex` properties/RPCs without `bHasRepCondition`) for `TgPlayerController`, `TgRepInfo_Game`, `TgRepInfo_Player`, `TgRepInfo_TaskForce`, `MatineeActor`, and `TgPawn_*` (`TgPawn_Fernando` HP 4600, `TgPawn_Viktor` HP 2200, `TgPawn_Ying` HP 2200). **Historical Retraction Notice (`PSL-INV-012`)**: Earlier claims against encrypted `CAP-03` `?exudp=2` frames (`14612, 14639, 15141`) remain retracted (`0/45` encrypted `0x0001` frames decode; `UNK-CRYPTO-001` Mathematically Bounded / Archived).",
+            "Evidence Reference": "`EV-BIN-001` (`0x140b33b30`, `0x140b379f0`, `0x140b569e0`, `0x1401a1ee0`, `0x1401a1dc0`, `0x140178630`, `0x140b297b0`), `EV-UPK-006` (`Engine.upk`: 23,294 Property + 5,250 Function exports), `EV-UPK-007` (`TgGame.upk`: 38,009 Property + 13,796 Function exports), `EV-ORACLE-001` (`oracle_probe_trace.json`: `ch=3,4,5,12,13,80,81`, `0` leftover bits), `EV-PCAP-004` (`91/91` S->C channels `ch=3..93`, `907/907` S->C & `2,785/2,785` C->S bunches, `0` errors), `EV-LOG-007`, Flight 037 (`32de2e0`), and [`UACTOR_CHANNEL_WIRE_SPEC.md`](UACTOR_CHANNEL_WIRE_SPEC.md).",
+            "Cleanroom Implementation": "[`docs/specs/UACTOR_CHANNEL_WIRE_SPEC.md`](UACTOR_CHANNEL_WIRE_SPEC.md), `crates/immortal-extract/src/{netcache/mod.rs,property.rs,collision/mod.rs}` (`RF_HAS_STACK` `FStateFrame` skipping + `extract_world_collision`), `crates/immortal-net/src/{bitstream/mod.rs,udp/mod.rs,udp/actor/mod.rs}`, and `crates/immortal-server/src/{replication/mod.rs,server/mod.rs,world.rs}` (`9` `UActorChannel` opens, archway Fernando `CAP-04` parity, playable `PlayerWalking` (`Hard(915)`) possession, and live `ServerMove`/`ClientAckGoodMove`/`ShortClientAdjustPosition` loop wired to `WorldCollisionScene`).",
+            "Verification Gate": "`cargo test --all` + bit-exact `CAP-04` / `oracle_probe_trace.json` Rust parity + Flight 037 live `46.43s` run (`0/50` diagnostics, `0` errors).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0 \u2014 **Flight 037 Live Verified**: `ch=3, 4, 5, 45, 46, 57, 61, 80, 81` + `3` follow-ups accepted with `0` errors on retail `8.1.5839.0`; archway Fernando (`ch=4`, `ch=45` `TgEffectManager`, all `10` `r_CurrentPropValues`, all `11` `r_EquipDeviceInfo`, `ch=61` bot PRI) rendered visually; playable Fernando (`ch=5`) entered `PlayerWalking` (`Hard(915)`), emitted `ServerAcknowledgePossession(DynamicChannel(5))`, and streamed `465` live `ServerMove`s with `0` corrections grounded at `(-224.0, 0.0, 195.0)` (`phys=1`) with `+4600/4600` HP HUD, crosshair, and `500` credits)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-PROP-001",
+      "subject": "loadout_and_item_purchase_bunch_decoding",
+      "claim": "In Progress (Flights 039-041 @ 7836d9c / b366725 Live-Verified; Shop/Deck Capture Pending): CAP-05 + Flights 039-041 live-verified all 12 TgDevice opens, deferred 0x27 SEND_INVENTORY (5 UIHudSkills icons), 44B COMBAT_MESSAGE, Flame Lance (35/tick + -2 ammo + delayed regen + 40 burn DoT), Fireball (450), Charge (200), RMB Shield (11059) deployables + ch=46 TgEffectManager, E Immortal (13008) + PROP_IDX_POWER_POOL, and full MCTS WASD/mouse/ESC (237/237 workspace tests); ServerPurchaseItem (Rep=165), m_CardDeck, and talent wire captures remain pending.",
+      "evidence_criteria": "EV-PCAP-005 + EV-LOG-008 + EV-LOG-009 + EV-PCAP-004 + EV-UPK-007 + CAP05_INTERACTIVE_ORACLE_REPORT.md + UACTOR_CHANNEL_WIRE_SPEC.md + Flight 041 (7836d9c); awaits unencrypted ?exudp=0 ServerPurchaseItem (Rep=165) & m_CardDeck capture",
+      "status": "in_progress",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Item shop ServerPurchaseItem (Rep=165), m_CardDeck & talent wire capture",
+        "application_layer": "protocol",
+        "family": "ue3-udp",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-server/src/replication/shop.rs"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "Offline Shooting Range oracle had no MCTS deck/talent/shop purchase traffic"
+        ],
+        "required_next_evidence": [
+          "Capture unencrypted ?exudp=0 ServerPurchaseItem (Rep=165) & m_CardDeck trace"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+        ]
+      },
+      "binding": null,
+      "doc_claims": [
+        {
+          "heading": "Claim 19: Fernando Card Deck Allocations, 5-Ability Combat Replication & In-Game Item Purchases",
+          "fields": {
+            "Behavioral Requirement": "Deterministic bit-level extraction and cleanroom replication of `TgPlayerReplicationInfo::m_CardDeck`, `TgPlayerController::ServerPurchaseItem` (`0x140e712c0`, `Rep=165`) RPCs, 1st-person weapon & ability `TgDevice` channels, `NMT_MarshalPackage (0x27)` `SEND_INVENTORY` (`0x94cac4e2`) / `COMBAT_MESSAGE` (`0xfc698645`), and interactive firing/ability/deployable combat RPCs from unencrypted UDP capture bunches. **Scope & Retraction Notice (`PSL-INV-012`)**: Prior verification against `CAP-03` remains retracted (`crates/immortal-net/examples/extract_deck_items/main.rs` performs **log-correlation only** against `CAP-03_custom_baseline_20261119_Launch.log` (`EV-LOG-006`) over encrypted `?exudp=2` frames). In `CAP-05` (`EV-PCAP-005`, `EV-LOG-008`, `EV-LOG-009`), `114` `NMT_MarshalPackage (0x27)` messages (`12`-row `SEND_INVENTORY` + `102` `COMBAT_MESSAGE`s) and all 5 base ability RPCs (`LMB` `10774` `Ch 4`, `RMB` `11059` `Ch 12` `Default__TgDevice_ShieldFernando`, `Q` `11481` `Ch 7`, `F` `10289` `Ch 8`, `E` `13008` `Ch 6` `Default__TgDevice_FernandoImmortal` across `Ch 4, 6..16`, plus `40b` `ClientStartCooldown`) were captured and wire-decoded with `0` leftover bytes. **Live-Verified (Flights 039\u2013041 @ `7836d9c`)**: Flight 039 (`fef3599`) opened all 12 `TgDevice` channels (`ch=48..56, 58..60`) and implemented `0x27` `SEND_INVENTORY`/`COMBAT_MESSAGE`; Flight 040 (`87bd5cd`) deferred `0x27` `SEND_INVENTORY` post-possession + first `ServerMove`, rendering all 5 `UIHudSkills` icons and firing Flame Lance/Charge/Fireball (`FLIGHT-040_immortal_interactive`). Flight 041 (`7836d9c`, `41a`\u2013`41l`) landed and live-verified: 44B `COMBAT_MESSAGE`, unified archway HP/damage replication (`Health(35)` + `r_CurrentPropValues[19](148)` + `ch=61 r_nHealthCurrent(135)`), Fireball (`450`, `rep=38`) & Charge (`200`), Flame Lance ammo dedup + delayed regen (`55`/`56`) + `40` burn DoT (`41j` `5fe5ff3`, 4 ticks = `160` drained in `tick_active_sessions()`/`handle_datagram()`), 2-bit `TG_REP_DEVICE_STATE` (`UByteProperty::NetSerializeItem` `0x1401f00f0` `SerializeBits(appCeilLogTwo(Enum->Names.Num() - 1))`, `N=5 -> 2` bits, `TG_EQUIP_POINT` `N=50 -> 6` bits), MCTS `QueueState` cache-breaker `434 -> 435 -> 434` (`41i` `89d4a60`, unlocking full `WASD`/mouse/`ESC`), live-match GRI (`r_bIsMission=false`, `r_eGameTimerState=3`, `r_bIntroPlayed=true`), `RMB` Shield (`11059`, `ch=55`) deployable + `ch=46` `TgEffectManager.r_ManagedEffectList[0]` (`rep=25`, `117` bits, `nEffectGroupID=64022`, `41k` `ef4f3f3`) keeping stationary Shield locked forward, and `E` Immortal (`13008`, `ch=49`) with `ch=5` `r_CurrentPropValues[2]` (`PROP_IDX_POWER_POOL`) synced to `ch=80` `PRI.r_nUltimateCharge` (`100.0 -> 0.0 -> 100.0`, `41l` `7836d9c`). Because the offline Shooting Range oracle had no MCTS lobby deck/talent payload and no shop purchase was triggered, talents, loadout cards (`m_CardDeck`), and `ServerPurchaseItem` (`Rep=165`) remain uncaptured on the wire.",
+            "Evidence Reference": "`EV-PCAP-005` (`14,122/14,131` decoded packets, `114` `0x27` `CMarshal` msgs, `106` `UActorChannel`s), `EV-LOG-008`, `EV-LOG-009`, `EV-PCAP-004`, `EV-LOG-007`, `EV-UPK-007`, `EV-LOG-006` (`CAP-03_Launch.log` log lines only), `EV-NET-005` (archived encrypted `?exudp=2` frames), `EV-BIN-001` (`0x1415caaf0`, `0x140e75ab0`, `0x140e712c0`, `0x14117b510`, `0x14121d180`, `FUN_140d813f0`, `FUN_141576bf0`, `FUN_141564fd0`, `FUN_141673a50`), Flight 039 (`fef3599`), Flight 040 (`87bd5cd` / `FLIGHT-040_immortal_interactive`), Flight 041 (`7836d9c`), [`UACTOR_CHANNEL_WIRE_SPEC.md`](UACTOR_CHANNEL_WIRE_SPEC.md), and [`CAP05_INTERACTIVE_ORACLE_REPORT.md`](../reports/CAP05_INTERACTIVE_ORACLE_REPORT.md).",
+            "Cleanroom Implementation": "`crates/immortal-net/examples/extract_deck_items/main.rs` (legacy log-correlation report) + `crates/immortal-net/src/{udp/actor/mod.rs,mcts/mod.rs}` (`ActorBunchCodec`, `0x27` `SEND_INVENTORY` & 44B `COMBAT_MESSAGE` encoders) + `crates/immortal-server/src/{replication/mod.rs,server/mod.rs,combat/mod.rs}` (Flights 038\u2013041 @ `7836d9c` live-verified).",
+            "Verification Gate": "`cargo test --workspace` (**237 passed, 0 failed, 0 ignored**) + `cargo clippy --workspace --all-targets -- -D warnings` (exit `0`) + `agyis verify --spec` (exit `0`), live Flight 039\u2013041 (`7836d9c`) verification, and future unencrypted `?exudp=0` capture containing `ServerPurchaseItem` (`Rep=165`) & `m_CardDeck`.",
+            "Status": "\ud83d\udfe1 In Progress (Flights 039\u2013041 @ `7836d9c` Live-Verified; Shop/Deck Wire Capture Pending)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "UNK-CRYPTO-001",
+      "subject": "exudp2_sequenced_payload_cipher",
+      "claim": "Mathematically Bounded / Archived: ?exudp=2 uses RFC 5114 2048-bit ephemeral DH + identical TX/RX Salsa20 + 16B AES-MAC (Frame 14612^14613=000000000000...); superseded by plaintext ?exudp=0 + ADOPT-09 local Retail Oracle",
+      "evidence_criteria": "EV-BIN-001 (0x1400dc160..0x1400e0260) + EV-NET-005 (CAP-03 Frame 14612/14613); offline decryption mathematically impossible without runtime key capture",
+      "status": "archived",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Archived ?exudp=2 Salsa20 + AES-MAC cipher (superseded by ?exudp=0 Oracle)",
+        "application_layer": "protocol",
+        "family": "crypto-archived",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "docs/specs/UACTOR_CHANNEL_WIRE_SPEC.md"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "Ephemeral RFC 5114 2048-bit DH session keys unavailable offline"
+        ],
+        "required_next_evidence": [
+          "Mathematically bounded and archived; superseded by ?exudp=0 Retail Oracle"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": null,
+      "doc_claims": []
+    }
+  ]
+}

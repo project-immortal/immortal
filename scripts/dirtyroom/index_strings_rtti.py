@@ -124,11 +124,7 @@ def main():
     REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     dirtyroom_root = os.environ.get("IMMORTAL_DIRTYROOM")
     if not dirtyroom_root:
-        local_sym = os.path.join(REPO_ROOT, ".dirtyroom")
-        if os.path.exists(local_sym):
-            dirtyroom_root = local_sym
-        else:
-            dirtyroom_root = "/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0"
+        dirtyroom_root = os.path.join(REPO_ROOT, ".dirtyroom")
             
     db_path = os.path.join(dirtyroom_root, "symbols", "paladins_symbols.sqlite")
     if not os.path.exists(db_path):
@@ -146,9 +142,13 @@ def main():
     
     binaries = cur.execute("SELECT id, name FROM binaries;").fetchall()
     
+    paladins_install_path = os.environ.get(
+        "PALADINS_INSTALL_PATH",
+        os.path.expanduser("~/.steam/steam/steamapps/common/Paladins"),
+    )
     paladins_bin_dir = os.environ.get(
         "PALADINS_BIN_DIR",
-        "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/Binaries/Win64"
+        os.path.join(paladins_install_path, "Binaries", "Win64"),
     )
     
     for bin_id, bin_name in binaries:

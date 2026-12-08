@@ -1,0 +1,156 @@
+{
+  "slice": "combat_physics",
+  "title": "Combat Hitboxes & Movement Physics",
+  "obligations": [
+    {
+      "id": "OBL-COMBAT-001",
+      "subject": "adopt_02_dual_stage_hitboxes",
+      "claim": "Dual-stage cylinder + skeletal b_head sphere headshot model & Fernando kit math",
+      "evidence_criteria": "cargo test -p immortal-server (combat module unit tests passing)",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Dual-stage cylinder + skeletal b_head hitbox and Fernando combat",
+        "application_layer": "application",
+        "family": "combat",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-server/src/combat/hitbox.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-server/src/combat/hitbox.rs",
+          "symbol": "TargetHitbox"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+            "location": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_combat_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_combat_001",
+          "claim_id": "OBL-COMBAT-001",
+          "command": "cargo test -p immortal-server",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+          "enumerated_obligation_ids": [
+            "OBL-COMBAT-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-COMBAT-001"
+          }
+        }
+      },
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-PHYS-001",
+      "subject": "adopt_03_rooftop_heavy_wall_physics",
+      "claim": "m_bCanBaseOn cos(45 deg) angle invariant preventing vertical heavy-wall stickiness",
+      "evidence_criteria": "cargo test -p immortal-server (physics.rs unit tests passing)",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "m_bCanBaseOn cos(45 deg) steep-surface / heavy-wall physics",
+        "application_layer": "application",
+        "family": "physics",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-server/src/physics.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-server/src/physics.rs",
+          "symbol": "evaluate_surface_interaction"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_phys_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_phys_001",
+          "claim_id": "OBL-PHYS-001",
+          "command": "cargo test -p immortal-server",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-PHYS-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-PHYS-001"
+          }
+        }
+      },
+      "doc_claims": []
+    }
+  ]
+}

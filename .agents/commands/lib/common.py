@@ -18,58 +18,55 @@ import sqlite3
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-
-DIRTYROOM_ROOT = Path(
-    os.environ.get("IMMORTAL_DIRTYROOM")
-    or (REPO_ROOT / ".dirtyroom")
-    or "/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0"
+from lib.env import (
+    REPO_ROOT,
+    get_launch_log_path_from_compat,
+    get_recorder_pid_file,
+    get_recordings_dir,
+    resolve_dirtyroom_root,
+    resolve_dynamic_path,
 )
-if (REPO_ROOT / ".dirtyroom").exists():
-    DIRTYROOM_ROOT = (REPO_ROOT / ".dirtyroom").resolve()
-elif not DIRTYROOM_ROOT.exists():
-    DIRTYROOM_ROOT = Path("/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0")
+
+_INITIAL_DIRTYROOM_ROOT = resolve_dirtyroom_root()
+DIRTYROOM_ROOT = _INITIAL_DIRTYROOM_ROOT
 
 DB_PATH = DIRTYROOM_ROOT / "symbols" / "paladins_symbols.sqlite"
-RECORD_PID_FILE = "/tmp/immortal_recorder.json"
+_INITIAL_RECORD_PID_FILE = str(get_recorder_pid_file())
+RECORD_PID_FILE = _INITIAL_RECORD_PID_FILE
+
+
+def _active_dirtyroom_root() -> Path:
+    return resolve_dynamic_path(
+        None,
+        "lib.common",
+        "DIRTYROOM_ROOT",
+        _INITIAL_DIRTYROOM_ROOT,
+        resolve_dirtyroom_root,
+    )
 
 
 def get_db() -> Optional[sqlite3.Connection]:
     """Returns an open connection to the dirtyroom symbol database."""
-    if not DB_PATH.is_file():
-        # Fallback to any sqlite in dirtyroom
+    dirtyroom = _active_dirtyroom_root()
+    default_db = dirtyroom / "symbols" / "paladins_symbols.sqlite"
+    if not default_db.is_file():
         cands = [
-            DIRTYROOM_ROOT / "symbols" / "dirtyroom.db",
-            DIRTYROOM_ROOT / "paladins_symbols.sqlite",
-            DIRTYROOM_ROOT / "dirtyroom.db",
+            dirtyroom / "symbols" / "dirtyroom.db",
+            dirtyroom / "paladins_symbols.sqlite",
+            dirtyroom / "dirtyroom.db",
         ]
         for c in cands:
             if c.is_file():
                 return sqlite3.connect(str(c))
         return None
-    return sqlite3.connect(str(DB_PATH))
+    return sqlite3.connect(str(default_db))
 
 
 def get_launch_log_path() -> str:
     """Discovers client Launch.log in Steam Proton compatdata."""
-    primary = os.path.expanduser(
-        "/mnt/fast_data/games/SteamLibrary/steamapps/compatdata/444090/pfx/drive_c/users/steamuser/Documents/My Games/Paladins/ChaosGame/Logs/Launch.log"
-    )
-    if os.path.exists(primary):
-        return primary
-    for root_dir in [
-        "/mnt/fast_data/games/SteamLibrary/steamapps/compatdata/444090",
-        os.path.expanduser("~/.local/share/Steam/steamapps/compatdata/444090"),
-    ]:
-        cand = os.path.join(
-            root_dir,
-            "pfx/drive_c/users/steamuser/Documents/My Games/Paladins/ChaosGame/Logs/Launch.log",
-        )
-        if os.path.exists(cand):
-            return cand
-    return primary
+    return get_launch_log_path_from_compat()
 
 
 def check_dependencies(bins: List[str]) -> None:
@@ -260,21 +257,34 @@ def is_ydotoold_running() -> bool:
 
 # --- Hardware Screen Recording Helpers (gpu-screen-recorder) ---
 
+def _resolve_recorder_paths(
+    state_dir: Optional[Union[str, Path]] = None,
+) -> tuple[str, Path]:
+    """Resolves isolated recorder PID file and recordings output directory."""
+    if state_dir is not None and str(state_dir).strip():
+        return str(get_recorder_pid_file(state_dir)), get_recordings_dir(state_dir)
+    if RECORD_PID_FILE != _INITIAL_RECORD_PID_FILE:
+        return str(RECORD_PID_FILE), get_recordings_dir()
+    return str(get_recorder_pid_file()), get_recordings_dir()
+
+
 def start_recording(
     output_file: Optional[str] = None,
     agent_preset: bool = True,
     resolution: Optional[str] = None,
     fps: Optional[int] = None,
     window: str = "screen",
+    state_dir: Optional[Union[str, Path]] = None,
 ) -> int:
     """Starts screen recording via gpu-screen-recorder in background."""
     check_dependencies(["gpu-screen-recorder"])
-    recordings_dir = REPO_ROOT / "scratch" / "recordings"
+    pid_file, recordings_dir = _resolve_recorder_paths(state_dir)
     recordings_dir.mkdir(parents=True, exist_ok=True)
+    Path(pid_file).parent.mkdir(parents=True, exist_ok=True)
 
-    if os.path.exists(RECORD_PID_FILE):
+    if os.path.exists(pid_file):
         try:
-            with open(RECORD_PID_FILE, "r") as f:
+            with open(pid_file, "r") as f:
                 state = json.load(f)
             pid = state.get("pid")
             if pid and pid_is_running(pid):
@@ -283,8 +293,11 @@ def start_recording(
                     file=sys.stderr,
                 )
                 return 1
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            print(
+                f"[!] Warning: Ignoring unreadable recorder state {pid_file}: {exc}",
+                file=sys.stderr,
+            )
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_file = output_file or str(recordings_dir / f"rec_{ts}.mp4")
@@ -306,7 +319,7 @@ def start_recording(
         "fps": fps_val,
         "window": window,
     }
-    with open(RECORD_PID_FILE, "w") as f:
+    with open(pid_file, "w") as f:
         json.dump(state, f, indent=2)
 
     print(f"[*] Screen recording started (PID: {proc.pid})")
@@ -316,16 +329,17 @@ def start_recording(
     return 0
 
 
-def stop_recording() -> int:
+def stop_recording(state_dir: Optional[Union[str, Path]] = None) -> int:
     """Stops active screen recording cleanly via SIGINT."""
-    if not os.path.exists(RECORD_PID_FILE):
+    pid_file, _ = _resolve_recorder_paths(state_dir)
+    if not os.path.exists(pid_file):
         print("[!] No active recording found.", file=sys.stderr)
         return 1
 
     try:
-        with open(RECORD_PID_FILE, "r") as f:
+        with open(pid_file, "r") as f:
             state = json.load(f)
-    except Exception as e:
+    except (OSError, json.JSONDecodeError) as e:
         print(f"[!] Failed to read recorder state: {e}", file=sys.stderr)
         return 1
 
@@ -350,11 +364,11 @@ def stop_recording() -> int:
             except ProcessLookupError:
                 pass
 
-    if os.path.exists(RECORD_PID_FILE):
+    if os.path.exists(pid_file):
         try:
-            os.remove(RECORD_PID_FILE)
-        except OSError:
-            pass
+            os.remove(pid_file)
+        except OSError as exc:
+            print(f"[!] Warning: Could not remove {pid_file}: {exc}", file=sys.stderr)
 
     size_bytes = os.path.getsize(out_file) if out_file and os.path.exists(out_file) else 0
     size_kb = round(size_bytes / 1024, 2)
@@ -393,8 +407,8 @@ def get_window_info(name_substring: str = "Paladins") -> Optional[Dict[str, Any]
                         "width": w,
                         "height": h,
                     }
-    except Exception:
-        pass
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as exc:
+        print(f"[!] Warning: xdotool window query failed: {exc}", file=sys.stderr)
     return None
 
 

@@ -17,22 +17,23 @@ if [[ ! -f "${PATCH_FILE}" ]]; then
 fi
 
 # Locate rea-agents installation
+PNPM_GLOBAL_DIR="${PNPM_HOME:-${XDG_DATA_HOME:-${HOME}/.local/share}/pnpm}/global"
 TARGET_DIR=""
 POSSIBLE_DIRS=(
-    "/home/kuasha/.local/share/pnpm/global/5/.pnpm/rea-agents@6.8.0/node_modules/rea-agents"
-    "$(pnpm root -g 2>/dev/null)/rea-agents"
+    "$(pnpm root -g 2>/dev/null || true)/rea-agents"
+    "${PNPM_GLOBAL_DIR}/5/.pnpm/rea-agents@6.8.0/node_modules/rea-agents"
 )
 
 for dir in "${POSSIBLE_DIRS[@]}"; do
-    if [[ -d "${dir}/dist/mcp" ]]; then
+    if [[ -n "${dir}" && -d "${dir}/dist/mcp" ]]; then
         TARGET_DIR="${dir}"
         break
     fi
 done
 
-if [[ -z "${TARGET_DIR}" ]]; then
+if [[ -z "${TARGET_DIR}" && -d "${PNPM_GLOBAL_DIR}" ]]; then
     # Try finding via glob
-    FOUND=$(find /home/kuasha/.local/share/pnpm/global -type d -path "*/node_modules/rea-agents" 2>/dev/null | head -n 1 || true)
+    FOUND=$(find "${PNPM_GLOBAL_DIR}" -type d -path "*/node_modules/rea-agents" 2>/dev/null | head -n 1 || true)
     if [[ -n "${FOUND}" && -d "${FOUND}/dist/mcp" ]]; then
         TARGET_DIR="${FOUND}"
     fi

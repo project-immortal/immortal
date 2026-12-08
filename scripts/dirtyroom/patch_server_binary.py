@@ -89,13 +89,16 @@ def _resolve_dirtyroom_root() -> Path:
     repo_dirty = REPO_ROOT / ".dirtyroom"
     if repo_dirty.exists():
         return repo_dirty.resolve()
-    return Path("/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0")
+    return repo_dirty
 
 
 DIRTYROOM_ROOT = _resolve_dirtyroom_root()
 DIRTYROOM_BIN = DIRTYROOM_ROOT / "binaries"
 ORACLE_RUNTIME_DIR = DIRTYROOM_ROOT / "oracle" / "runtime"
-STEAM_PALADINS_ROOT = Path("/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins")
+STEAM_PALADINS_ROOT = Path(
+    os.environ.get("PALADINS_INSTALL_PATH")
+    or (Path.home() / ".steam" / "steam" / "steamapps" / "common" / "Paladins")
+)
 FALLBACK_STEAM_SRC = STEAM_PALADINS_ROOT / "Binaries" / "Win64" / "ShippingPC-ChaosGame.exe"
 DEFAULT_SRC = DIRTYROOM_BIN / "ShippingPC-ChaosGame.exe"
 DEFAULT_DST = ORACLE_RUNTIME_DIR / "Binaries" / "Win64" / "ShippingPC-ChaosGame-Server.exe"

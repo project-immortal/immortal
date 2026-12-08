@@ -19,7 +19,7 @@ Before submitting a Pull Request or issue containing protocol specifications, yo
 >    - **Dirty Room**: Binary reverse engineering, packet captures, decompiler analysis (Ghidra, REA), and disassembler views must remain strictly in isolated, untracked directories (`.rea/`, `dirty_room/`, `disassembly/`, `captures/`).
 >    - **Clean Room**: Code authored in `crates/**` is written solely from cleanroom markdown specifications (`docs/specs/**`) and standard public RFCs.
 > 3. **No Direct Copying**: I will never paste decompiled C++/UnrealScript code, raw proprietary symbol dumps, or proprietary binary blobs into cleanroom source code, issues, or pull requests.
-> 4. **Typed Obligation Tracking**: When implementing new protocol structures or binary parsers, I will record the claim and verification criteria in `.agents/ledger/obligations.json`.
+> 4. **Typed Obligation Tracking**: When implementing new protocol structures or binary parsers, I will record claims in `.agents/ledger/slices/*.json` and run `python3 scripts/ci/generate_ledger.py`.
 
 ---
 
@@ -90,7 +90,7 @@ All commit messages must adhere to the [Conventional Commits](https://www.conven
 
 Signed-off-by: Name <email>
 ```
-Common scopes: `extract`, `net`, `server`, `core`, `spec`, `ci`, `deps`.
+Common scopes: `core`, `entities`, `extract`, `net`, `server`, `spec`, `ci`, `deps`.
 
 ---
 
@@ -99,21 +99,22 @@ Common scopes: `extract`, `net`, `server`, `core`, `spec`, `ci`, `deps`.
 Before submitting a Pull Request, run the complete verification suite locally:
 
 ```bash
-# 1. Run unit and integration tests
-cargo test
+# 1. Run Rust workspace tests, formatting, and strict Clippy
+cargo test --workspace
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
 
-# 2. Check formatting
-cargo fmt --check
+# 2. Verify crate DAG modularity, command tests & docs
+python3 scripts/ci/check_modularity.py
+pytest .agents/commands/tests/
+mdbook build docs && mdbook test docs
 
-# 3. Lint with Clippy
-cargo clippy -- -D warnings
-
-# 4. Formally verify cleanroom specifications & obligations
-agyis verify --spec
-agyis verify
+# 3. Regenerate & verify cleanroom specs and ledger slices
+python3 scripts/ci/generate_ledger.py
+./agyis verify --spec && ./agyis verify
 ```
 
-All 4 checks must pass cleanly with exit code 0.
+All checks must pass cleanly with exit code 0.
 
 ---
 
@@ -135,5 +136,5 @@ Wondering when the project unlocks wide parallel development? Read our dedicated
 
 👉 **[The Critical Mass Horizon: When & How We Fan Out](docs/dev/CRITICAL_MASS_PLAN.md)**
 
-Once **Milestone 4 (First Playable Fernando in 3D Sandbox)** is reached, the project will open up the **Modular Champion Factory** (claiming and implementing individual champions from the ~59-character roster), the **Item Shop & Card Data Engine**, and **Map Geometry Nav-Meshes** for massive parallel team and community contribution.
+With **Critical Mass (First Playable Fernando in `Shootingrange_P`, Flight 041)** achieved and `crates/immortal-entities` live, contributors can claim champions in **1 file** under `crates/immortal-entities/src/champions/<champ>.rs` (see [Modular Champion Integration Guide](docs/dev/CHAMPION_GUIDE.md)), expand the Item Shop & Card Engine, and contribute Map Collision / Nav-Mesh extraction.
 

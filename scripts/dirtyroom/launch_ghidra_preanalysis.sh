@@ -10,17 +10,13 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIRTYROOM_ROOT="${IMMORTAL_DIRTYROOM:-"${REPO_ROOT}/.dirtyroom"}"
 
-if [[ ! -d "${DIRTYROOM_ROOT}" ]]; then
-    # Fallback to local default if symlink not yet created
-    DIRTYROOM_ROOT="/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0"
-fi
-
 GHIDRA_DIR="${DIRTYROOM_ROOT}/ghidra"
 LOG_FILE="${DIRTYROOM_ROOT}/logs/ghidra_analysis.log"
 PROJECT_NAME="PaladinsProject"
 
 # 2. Locate Paladins Win64 Binaries
-BIN_DIR="${PALADINS_BIN_DIR:-"/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/Binaries/Win64"}"
+PALADINS_INSTALL_PATH="${PALADINS_INSTALL_PATH:-"${HOME}/.steam/steam/steamapps/common/Paladins"}"
+BIN_DIR="${PALADINS_BIN_DIR:-"${PALADINS_INSTALL_PATH}/Binaries/Win64"}"
 TARGETS=(
     "${BIN_DIR}/ShippingPC-ChaosGame.exe"
     "${BIN_DIR}/MctsInterface.dll"

@@ -299,16 +299,19 @@ def test_main_warns_missing_ydotoold_and_passes_force_rebuild_json(tmp_path: Pat
         return fake_client_proc
 
     def fake_popen(cmd, **kwargs):
-        # Write server milestone directly to scratch/flight_server.log
-        (tmp_path / "scratch").mkdir(parents=True, exist_ok=True)
-        (tmp_path / "scratch" / "flight_server.log").write_text(
+        # Write server milestone directly to resolved state_dir/flight_server.log
+        state_dir = tmp_path / ".dirtyroom" / "state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "flight_server.log").write_text(
             "NMT_MapLoaded 0x2A\nemitting UActorChannel opens (ch=3, 4, 57, 61, 80, 81)\nError processing datagram: test\n",
             encoding="utf-8",
         )
         return fake_server_proc
 
     argv = ["agyis flight", "--target", "spawn", "--no-record", "--post-hold", "0", "--force-rebuild", "--json"]
-    with patch.object(sys, "argv", argv), \
+    clean_env = {k: v for k, v in os.environ.items() if k not in ("IMMORTAL_STATE_DIR", "IMMORTAL_DIRTYROOM", "IMMORTAL_PORT_OFFSET")}
+    with patch.dict(os.environ, clean_env, clear=True), \
+         patch.object(sys, "argv", argv), \
          patch.object(flight, "REPO_ROOT", tmp_path), \
          patch.object(flight, "inspect_sdd_status", return_value={"current_mode": "immortal"}), \
          patch.object(flight, "kill_game_and_server"), \
@@ -317,12 +320,14 @@ def test_main_warns_missing_ydotoold_and_passes_force_rebuild_json(tmp_path: Pat
          patch.object(flight, "get_launch_log_path", return_value=str(launch_log)), \
          patch.object(flight, "launch_client", side_effect=fake_launch_client), \
          patch.object(flight, "find_game_and_server_processes", return_value=[]), \
-         patch.object(flight.subprocess, "Popen", side_effect=fake_popen), \
+         patch.object(flight.subprocess, "Popen", side_effect=fake_popen) as mock_popen, \
          patch.object(flight.time, "sleep"):
         rc = flight.main()
 
     assert rc == 0
     mock_build.assert_called_once_with(force_rebuild=True)
+    server_cmd = mock_popen.call_args[0][0]
+    assert server_cmd == [str(fake_bin), "--game-port", "7777", "--auth-port", "9000"]
     captured = capsys.readouterr()
     assert "ydotoold does not appear to be running" in captured.err
     assert "--manual" in captured.err

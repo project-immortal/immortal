@@ -66,6 +66,24 @@ jobs:
       - name: Run Test Suite (cargo test)
         run: cargo test --workspace --verbose
 
+  python-tests:
+    name: Agyis Commands Python Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Test Dependencies
+        run: python3 -m pip install --no-cache-dir pytest
+
+      - name: Run Command Test Suite
+        run: pytest .agents/commands/tests/
+
   cleanroom-audit:
     name: Cleanroom & Obligation Ledger Audit
     runs-on: ubuntu-latest
@@ -78,10 +96,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Audit Cleanroom Ledger & Specs
+      - name: Verify Sharded Ledger & Generated Artifacts
+        run: python3 scripts/ci/generate_ledger.py --check
+
+      - name: Enforce Modularity, Host-Path Hygiene & Boundaries
+        run: python3 scripts/ci/check_modularity.py
+
+      - name: Audit Cleanroom Ledger & Obligation Schema
         run: |
           python3 - << 'EOF'
+          import hashlib
           import json
+          import re
           import sys
           from pathlib import Path
 
@@ -93,19 +119,24 @@ jobs:
           if len(specs) < 3:
               print(f"❌ Expected at least 3 cleanroom specs in {specs_dir}, found {len(specs)}")
               sys.exit(1)
+          code_exts = {".py", ".ts", ".js", ".rs", ".go", ".sh", ".c", ".cpp"}
+          code_specs = [p for p in specs_dir.rglob("*") if p.is_file() and p.suffix.lower() in code_exts]
+          if code_specs:
+              print(f"❌ Executable code files forbidden in docs/specs/: {code_specs}")
+              sys.exit(1)
           print(f"✔ Found {len(specs)} cleanroom specifications in docs/specs/")
 
           manifest_file = ledger_dir / "manifest.json"
           obligations_file = ledger_dir / "obligations.json"
+          typed_ledger_file = ledger_dir / "obligation_ledger.json"
 
-          if not manifest_file.exists() or not obligations_file.exists():
+          if not manifest_file.exists() or not obligations_file.exists() or not typed_ledger_file.exists():
               print("❌ Missing cleanroom ledger files!")
               sys.exit(1)
 
-          with open(manifest_file, "r") as f:
-              manifest = json.load(f)
-          with open(obligations_file, "r") as f:
-              obligations = json.load(f)
+          manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+          obligations = json.loads(obligations_file.read_text(encoding="utf-8"))
+          typed_ledger = json.loads(typed_ledger_file.read_text(encoding="utf-8"))
 
           if manifest.get("status") != "verified":
               print(f"❌ Manifest status is not verified: {manifest.get('status')}")
@@ -143,6 +174,53 @@ jobs:
               else:
                   counts[status] += 1
 
+          # Strict REA 6.9.0 typed obligation_ledger.json schema validation
+          if "$schema" in typed_ledger:
+              errors.append("obligation_ledger.json must not contain '$schema'")
+          if set(typed_ledger.keys()) != {"evidence_bundle", "reviewed_obligations", "manifest"}:
+              errors.append("obligation_ledger.json top-level keys mismatch")
+          else:
+              bundle = typed_ledger["evidence_bundle"]
+              expected_bundle = {"artifacts", "captures", "environments", "providers", "records", "scenarios", "unknowns"}
+              if not isinstance(bundle, dict) or set(bundle.keys()) != expected_bundle:
+                  errors.append("evidence_bundle strictObject keys mismatch")
+              records = bundle.get("records", []) if isinstance(bundle, dict) else []
+              retained = {r.get("evidence_id") for r in records if isinstance(r, dict)}
+              if not records or any(not re.match(r"^ev_[a-f0-9]{64}$", str(eid)) for eid in retained):
+                  errors.append("evidence_bundle.records must be non-empty with valid ev_<64-hex> IDs")
+              reviewed = typed_ledger["reviewed_obligations"]
+              if not isinstance(reviewed, list) or not reviewed:
+                  errors.append("reviewed_obligations must be a non-empty list")
+              rev_ids = set()
+              active_req_ids = set()
+              for ob in reviewed:
+                  oid = ob.get("obligation_id", "<missing>")
+                  rev_ids.add(oid)
+                  disp = ob.get("disposition")
+                  if disp not in {"active", "out-of-scope"}:
+                      errors.append(f"{oid}: invalid disposition {disp!r}")
+                  if disp == "active" and ob.get("required") is True:
+                      active_req_ids.add(oid)
+              t_manifest = typed_ledger["manifest"]
+              if set(t_manifest.keys()) != {"bindings", "contradictions"} or t_manifest["contradictions"]:
+                  errors.append("typed manifest keys invalid or unresolved contradictions present")
+              bound_ids = set()
+              for b in t_manifest.get("bindings", []):
+                  oid = b.get("obligation_id", "<missing>")
+                  bound_ids.add(oid)
+                  own = b.get("owner", {})
+                  mp = own.get("module_path", "")
+                  sha = own.get("owner_sha256", "")
+                  p = root / mp
+                  if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != sha:
+                      errors.append(f"{oid}: missing owner module or owner_sha256 mismatch ({mp})")
+                  ver = b.get("verifier")
+                  if oid in active_req_ids and (not isinstance(ver, dict) or ver.get("status") != "pass"):
+                      errors.append(f"{oid}: active required obligation missing passing verifier")
+              missing_bindings = sorted(active_req_ids - bound_ids)
+              if missing_bindings:
+                  errors.append(f"active required obligations missing bindings: {missing_bindings}")
+
           if errors:
               print(f"❌ Cleanroom ledger validation errors: {errors}")
               sys.exit(1)
@@ -153,3 +231,29 @@ jobs:
               f"({breakdown})."
           )
           EOF
+
+  docs-check:
+    name: Documentation Build & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup mdBook
+        uses: peaceiris/actions-mdbook@v2
+        with:
+          mdbook-version: "latest"
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: mdbook-mermaid
+
+      - name: Install mdbook-mermaid
+        run: cargo install mdbook-mermaid --locked
+
+      - name: Build & Test Documentation
+        run: mdbook build docs && mdbook test docs

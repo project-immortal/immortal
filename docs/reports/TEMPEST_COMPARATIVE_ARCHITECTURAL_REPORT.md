@@ -6,7 +6,7 @@
 **Date**: 2026-11-19  
 **Authors**: Teamwork Synthesis Agent (`worker_synthesis_2`), based on surveys by `explorer_survey_1`, `explorer_survey_2`, and `spec_miner_survey_1`  
 **Corporate Stewardship**: Purrfect Software Limited (PSL) under ICARO-42/b Ordinance  
-**Target Repository**: Project Immortal (`/home/kuasha/Dev/immortal`)  
+**Target Repository**: Project Immortal (repository root)  
 **External Evaluated Sources (Quarantined in `.dirtyroom/external/`)**:
 - `LowRezStudio/Tempest` (commit `6ce49f1`, GPL-3.0 root, MIT sub-crates)
 - `LowRezStudio/docs` (commit `001ca20`, All Rights Reserved)

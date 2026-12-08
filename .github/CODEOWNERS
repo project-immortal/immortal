@@ -1,0 +1,26 @@
+# Code Owners for Project Immortal
+
+* @kuasha420
+
+# Workspace Crates
+/crates/immortal-core/ @kuasha420
+/crates/immortal-entities/ @kuasha420
+/crates/immortal-entities/src/champions/ @kuasha420
+/crates/immortal-entities/src/abilities/ @kuasha420
+/crates/immortal-entities/src/items/ @kuasha420
+/crates/immortal-entities/src/cards/ @kuasha420
+/crates/immortal-entities/src/maps/ @kuasha420
+/crates/immortal-entities/src/presets/ @kuasha420
+/crates/immortal-extract/ @kuasha420
+/crates/immortal-net/ @kuasha420
+/crates/immortal-server/ @kuasha420
+
+# Cleanroom Obligation Ledger Shards & CI Tooling
+/.agents/ledger/slices/ @kuasha420
+/.agents/ledger/ @kuasha420
+/.agents/commands/ @kuasha420
+/scripts/ci/ @kuasha420
+
+# CI Workflows, Templates & Documentation
+/.github/ @kuasha420
+/docs/ @kuasha420

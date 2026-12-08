@@ -2,10 +2,10 @@
 
 > **Project Name**: Project Immortal (Paladins Cleanroom Game Preservation & Server Emulation)  
 > **Codenames**: *Fernando* | *Immortal* ("I will not die, not yet, amigo!")  
-> **Primary Workspace**: `/home/kuasha/Dev/immortal`  
+> **Primary Workspace**: Repository root (`./` or `$IMMORTAL_ROOT`)  
 > **Target Game**: *Paladins: Champions of the Realm* (Version `8.1.5839.0`, UE3 64-bit `ChaosGame`)  
-> **Local Game Installation**: `/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins`  
-> **Toolchain**: Rust 1.99.1 (`cargo test`), Agyis Harness (`agyis`), REA 6.5.0 (`rea`)  
+> **Local Game Installation**: `$PALADINS_INSTALL_PATH` (default Steam path `$HOME/.steam/steam/steamapps/common/Paladins`)  
+> **Toolchain**: Rust (`cargo test`), Agyis Harness (`agyis`), REA (`rea`)  
 > **Governing Framework**: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) | Purrfect Software Limited (PSL)
 
 ---
@@ -22,7 +22,7 @@ Your mission is to establish and advance **Project Immortal**, a cleanroom serve
    - Binary disassembly, decompiler inspection (Ghidra, REA), and raw packet traces exist strictly in gitignored dirty-room directories (`.rea/`, `dirty_room/`, `disassembly/`, `captures/`).
    - Cleanroom source code is authored strictly from formal markdown specifications in `docs/specs/`.
 3. **Typed Obligation Ledgers**:
-   - All claims and protocol structures must be tracked in `.agents/ledger/obligations.json` and backed by immutable evidence in `.agents/ledger/evidence_bundle.json`. Verified via `agyis verify`.
+   - All claims and protocol structures must be tracked in modular slices under `.agents/ledger/slices/*.json` and compiled via `python3 scripts/ci/generate_ledger.py` into `.agents/ledger/{obligation_ledger,obligations,evidence_bundle}.json` and `docs/specs/CLEANROOM_LEDGER.md`. Verified via `agyis verify`.
 
 ---
 
@@ -58,12 +58,12 @@ Your mission is to establish and advance **Project Immortal**, a cleanroom serve
 ## 4. Immediate Research Kickoffs & Actionable Spikes
 
 ### Spike 1: UPK Header & LZO Chunk Decompression (`crates/immortal-extract`)
-- Inspect sample `.upk` files from `/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole/` (e.g. `Fernando.upk` or `ChaosGame.upk`).
+- Inspect sample `.upk` files from `$IMMORTAL_UPK_DIR` (`$PALADINS_INSTALL_PATH/ChaosGame/CookedPCConsole/`, e.g., `FERNANDO_ASSETS_SF.upk` or `TgGame.upk`).
 - Implement the package summary reader and chunked LZO decompression table parser in `crates/immortal-extract`.
-- Assert `cargo test` passes in $<0.20$s.
+- Assert `cargo test` passes hermetically.
 
 ### Spike 2: Auth Handshake & Endpoint Discovery (`crates/immortal-net`)
-- Examine client logs in `/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/Binaries/Logs/` (e.g. `MCTS-*.log`).
+- Examine client logs in `$PALADINS_INSTALL_PATH/Binaries/Logs/` (or Proton compatdata `Launch.log`).
 - Identify the authentication URL endpoints and JSON/XML payload schemas the client sends at boot.
 - Implement the mock HTTP/TCP auth gateway response in `crates/immortal-net` returning a valid session ticket.
 

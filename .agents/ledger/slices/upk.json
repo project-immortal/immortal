@@ -1,0 +1,284 @@
+{
+  "slice": "upk",
+  "title": "UPK Package & Collision Extraction",
+  "obligations": [
+    {
+      "id": "OBL-G1-001",
+      "subject": "upk_package_header",
+      "claim": "CookedPCConsole packages start with magic 0x9E2A83C1 and specify UE3 file version v893",
+      "evidence_criteria": "Inspection of ChaosGame/CookedPCConsole package binary headers (EV-UPK-001..005)",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "UPK package header magic 0x9E2A83C1 and UE3 v893",
+        "application_layer": "packaging",
+        "family": "upk",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-extract/src/package.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-extract/src/package.rs",
+          "symbol": "UpkPackage"
+        },
+        "parser_type": {
+          "parser": "UpkPackage::open",
+          "schema": "upk_v893_header",
+          "domain_type": "UpkPackage"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_g1_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_g1_001",
+          "claim_id": "OBL-G1-001",
+          "command": "cargo test -p immortal-extract",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-G1-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-G1-001"
+          }
+        }
+      },
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-G1-002",
+      "subject": "lzo_zlib_chunk_compression",
+      "claim": "Packages with PKG_Compressed (0x02000000) use LZO/Zlib chunked compression tables",
+      "evidence_criteria": "Inspection of package compression chunk headers in CookedPCConsole",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "LZO/Zlib chunked UPK package compression",
+        "application_layer": "packaging",
+        "family": "upk",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-extract/src/chunk.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-extract/src/chunk.rs",
+          "symbol": "FCompressedChunk"
+        },
+        "parser_type": {
+          "parser": "decompress_lzo",
+          "schema": "upk_compressed_chunk",
+          "domain_type": "FCompressedChunk"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_g1_002",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_g1_002",
+          "claim_id": "OBL-G1-002",
+          "command": "cargo test -p immortal-extract",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-G1-002"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-G1-002"
+          }
+        }
+      },
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-COL-001",
+      "subject": "adopt_01_sat_collision_extractor",
+      "claim": "Cleanroom UPK FPropertyTag + UBrushComponent/URB_BodySetup ConvexHull SAT collision extractor",
+      "evidence_criteria": "EV-UPK-003..005 + cargo test -p immortal-extract (45 unit + 12 integration incl. 413 real UPK hulls passing validate_closure(0.1))",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Cleanroom UPK ConvexHull SAT world collision extractor",
+        "application_layer": "application",
+        "family": "collision",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-extract/src/collision/upk_parser.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-extract/src/collision/upk_parser.rs",
+          "symbol": "extract_world_collision"
+        },
+        "parser_type": {
+          "parser": "extract_world_collision",
+          "schema": "upk_sat_convex_hull",
+          "domain_type": "WorldCollisionExport"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_col_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_col_001",
+          "claim_id": "OBL-COL-001",
+          "command": "cargo test -p immortal-extract",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-COL-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-COL-001"
+          }
+        }
+      },
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-UPK-002",
+      "subject": "adopt_12_differential_upk_patching",
+      "claim": "Object-keyed differential package patching (.tdelta/.tobj)",
+      "evidence_criteria": "crates/immortal-extract",
+      "status": "planned",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Object-keyed differential UPK package patching (ADOPT-12)",
+        "application_layer": "packaging",
+        "family": "upk",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-extract/src/lib.rs"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-12 differential patching scheduled in later milestone"
+        ],
+        "required_next_evidence": [
+          "Implement .tdelta/.tobj differential patcher in immortal-extract"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": null,
+      "doc_claims": []
+    }
+  ]
+}

@@ -1,0 +1,286 @@
+{
+  "slice": "oracle_future",
+  "title": "Retail Oracle & Future Cleanroom Adoptions",
+  "obligations": [
+    {
+      "id": "OBL-ORACLE-001",
+      "subject": "adopt_09_headless_wine_retail_oracle",
+      "claim": "Headless Wine retail dedicated server oracle (ShippingPC-ChaosGame-Server.exe)",
+      "evidence_criteria": "EV-BIN-001 + agyis oracle test (SG_JaguarFalls_Rework_P & Shootingrange_P 6/6 milestones, UDP 127.0.0.1:7000 bound)",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Headless Wine retail dedicated server oracle (?exudp=0)",
+        "application_layer": "runtime",
+        "family": "retail-oracle",
+        "target": {
+          "artifact_sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": ".agents/commands/oracle.py"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "live-observation",
+        "required_verifier_authority": "live-observation",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": ".agents/commands/oracle.py",
+          "symbol": "cmd_start"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+            "location": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_oracle_001",
+            "case_kind": "positive",
+            "authority": "live-observation",
+            "evidence_ids": [
+              "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_oracle_001",
+          "claim_id": "OBL-ORACLE-001",
+          "command": "./agyis oracle status",
+          "authority": "live-observation",
+          "status": "pass",
+          "result_evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+          "enumerated_obligation_ids": [
+            "OBL-ORACLE-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-ORACLE-001"
+          }
+        }
+      },
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-NAV-001",
+      "subject": "adopt_04_havok_navmesh_astar",
+      "claim": "Havok AI 2016.1 TAG0 NavMesh parser (x16.0 scale) and A* pathfinder",
+      "evidence_criteria": "EV-UPK-002, EV-UPK-004, EV-UPK-005",
+      "status": "planned",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Havok AI 2016.1 TAG0 NavMesh parser and A* pathfinder (ADOPT-04)",
+        "application_layer": "application",
+        "family": "navigation",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-04 implementation scheduled in later milestone"
+        ],
+        "required_next_evidence": [
+          "Implement cleanroom TAG0 NavMesh parser and A* tests"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": null,
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-AUDIO-001",
+      "subject": "adopt_05_wwise_vorbis_soundbank",
+      "claim": "Pure-Rust Wwise Vorbis (0xFFFF) decoder/encoder and BKHD/AKPK builder",
+      "evidence_criteria": "CookedPCConsole/*.pck",
+      "status": "planned",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Pure-Rust Wwise Vorbis decoder/encoder and SoundBank builder (ADOPT-05)",
+        "application_layer": "packaging",
+        "family": "audio",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-05 implementation scheduled in later milestone"
+        ],
+        "required_next_evidence": [
+          "Implement BKHD/AKPK SoundBank builder and Vorbis tests"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": null,
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-HOOK-001",
+      "subject": "adopt_06_sha1_detour",
+      "claim": "Package SHA-1 verification detour for research UPK loading",
+      "evidence_criteria": "EV-BIN-001",
+      "status": "planned",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Package SHA-1 verification detour for research UPK loading (ADOPT-06)",
+        "application_layer": "native-abi",
+        "family": "research-tools",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-06 research hook deferred out of core server scope"
+        ],
+        "required_next_evidence": [
+          "Author cleanroom research hook crate"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": null,
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-HOOK-002",
+      "subject": "adopt_07_tls_xor_decryption",
+      "claim": "Dynamic TAntiCheatArray TLS XOR key discovery for live inspection",
+      "evidence_criteria": "EV-BIN-001",
+      "status": "planned",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Dynamic TAntiCheatArray TLS XOR key discovery (ADOPT-07)",
+        "application_layer": "native-abi",
+        "family": "research-tools",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-07 research hook deferred out of core server scope"
+        ],
+        "required_next_evidence": [
+          "Author cleanroom TLS XOR resolver"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": null,
+      "doc_claims": []
+    },
+    {
+      "id": "OBL-INJECT-001",
+      "subject": "adopt_08_zig_injector",
+      "claim": "Minimalist statically-linked research DLL injector",
+      "evidence_criteria": "tools/immortal-inject",
+      "status": "planned",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Minimalist statically-linked Zig research injector (ADOPT-08)",
+        "application_layer": "packaging",
+        "family": "research-tools",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-08 injector deferred out of core server scope"
+        ],
+        "required_next_evidence": [
+          "Author tools/immortal-inject"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+        ]
+      },
+      "binding": null,
+      "doc_claims": []
+    }
+  ]
+}

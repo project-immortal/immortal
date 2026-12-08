@@ -16,7 +16,7 @@ Project Immortal adheres strictly to the **Cleanroom Reverse Engineering Standar
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
 │                        DIRTY ROOM (Quarantine)                         │
-│  - Storage: Fast Local NVMe (/mnt/fast_data/re_dirtyroom/ or .dirtyroom)│
+│  - Storage: $IMMORTAL_DIRTYROOM (fast local NVMe) or .dirtyroom/       │
 │  - Raw Binaries: ShippingPC-ChaosGame.exe, MctsInterface.dll, etc.     │
 │  - Ghidra Pre-Analysis Project: PaladinsProject.gpr (Indexed ~357k funcs)│
 │  - SQLite Analysis DB: paladins_symbols.sqlite (817k strings, 848 RTTI)│
@@ -57,7 +57,7 @@ The dirty room lives outside git tracking. By convention, a `.dirtyroom` symlink
 
 ```text
 immortal/
-├── .dirtyroom/                     # Symlink -> /mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0/
+├── .dirtyroom/                     # Symlink -> $IMMORTAL_DIRTYROOM (or local dir)
 │   ├── ghidra/
 │   │   ├── PaladinsProject.gpr     # Headless Ghidra permanent project
 │   │   └── PaladinsProject.rep/    # Indexed binary database & program metadata
@@ -104,14 +104,18 @@ Before running the dirty-room pipeline, ensure the following are installed:
 If your Paladins Steam installation or Ghidra installation is in a custom location, export them in your shell:
 
 ```bash
-# Paladins 64-bit Binaries directory
-export PALADINS_BIN_DIR="/path/to/SteamLibrary/steamapps/common/Paladins/Binaries/Win64"
+# Paladins installation root & 64-bit Binaries directory
+export PALADINS_INSTALL_PATH="/path/to/SteamLibrary/steamapps/common/Paladins"
+export PALADINS_BIN_DIR="$PALADINS_INSTALL_PATH/Binaries/Win64"
+export IMMORTAL_UPK_DIR="$PALADINS_INSTALL_PATH/ChaosGame/CookedPCConsole"
 
 # Path to Ghidra installation (must contain support/analyzeHeadless)
 export GHIDRA_HOME="/opt/ghidra"
 
 # Where you want the dirty-room data stored (preferably on fast NVMe)
-export IMMORTAL_DIRTYROOM="/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0"
+export IMMORTAL_DIRTYROOM="/path/to/dirtyroom/paladins_8.1.5839.0"
+# Optional isolated swarm state directory for parallel worktrees
+# export IMMORTAL_STATE_DIR=".dirtyroom/state-worker-1"
 
 # Hardware allocation tuning
 export MAX_CPU="24"                   # Number of worker threads
@@ -160,7 +164,7 @@ agyis re status
 *Output:*
 ```text
 === Agyis Cleanroom Reverse Engineering & Dirty-Room Status ===
-Dirty-Room Root: /mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0
+Dirty-Room Root: $IMMORTAL_DIRTYROOM
 
 REA MCP Acceleration Patch (PSL-INV-009):
   Status:  APPLIED - REA pre-analyzed Ghidra project acceleration patch is active.
@@ -169,7 +173,7 @@ REA MCP Acceleration Patch (PSL-INV-009):
 Ghidra Headless Analyzer:
   Binary:  /opt/ghidra/support/analyzeHeadless
   Projects:
-    - PaladinsProject (READY) -> /mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0/ghidra/PaladinsProject.gpr
+    - PaladinsProject (READY) -> $IMMORTAL_DIRTYROOM/ghidra/PaladinsProject.gpr
 
 Indexed Database Metrics:
   Binaries:     3
@@ -317,16 +321,16 @@ Launch and manage the local test matrix:
 When you discover new protocol structures, packet schemas, or function behaviors in the dirty room, follow this 3-step handoff:
 
 1. **Record the Evidence**:
-   - In [`docs/specs/CLEANROOM_LEDGER.md`](../specs/CLEANROOM_LEDGER.md), add a new claim with:
+   - Add or update a typed obligation slice in `.agents/ledger/slices/*.json` and regenerate `.agents/ledger/` + [`docs/specs/CLEANROOM_LEDGER.md`](../specs/CLEANROOM_LEDGER.md) via `python3 scripts/ci/generate_ledger.py`, recording:
      - Binary name & SHA-256.
      - Virtual Address (`0x...`).
      - Observed behavior (described in high-level prose, *not* verbatim disassembled/decompiled code).
 2. **Author the Cleanroom Specification**:
-   - Translate the observed packet schema into abstract byte definitions in [`docs/specs/G2_SERVER_PROTOCOL.md`](../specs/G2_SERVER_PROTOCOL.md).
+   - Translate the observed packet schema into abstract byte definitions in [`docs/specs/G2_SERVER_PROTOCOL.md`](../specs/G2_SERVER_PROTOCOL.md) or [`docs/specs/UACTOR_CHANNEL_WIRE_SPEC.md`](../specs/UACTOR_CHANNEL_WIRE_SPEC.md).
 3. **Implement in Pure Rust**:
-   - Write the implementation in `crates/immortal-net` or `crates/immortal-core`.
+   - Write the implementation in `crates/immortal-core`, `crates/immortal-entities`, `crates/immortal-extract`, `crates/immortal-net`, or `crates/immortal-server`.
    - Add hermetic unit tests with synthetic packet fixtures.
-   - Run `cargo test` to verify exit code 0.
+   - Run `cargo test --workspace` and `agyis verify` to verify exit code 0.
 
 ---
 

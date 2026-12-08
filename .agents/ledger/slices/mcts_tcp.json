@@ -1,0 +1,964 @@
+{
+  "slice": "mcts_tcp",
+  "title": "MCTS TCP Gateway & Matchmaking",
+  "obligations": [
+    {
+      "id": "OBL-MCTS-001",
+      "subject": "mcts_tcp_framing",
+      "claim": "MCTS TCP Gateway framing uses 4-byte little-endian headers validated on golden_mcts_stream.bin",
+      "evidence_criteria": "golden_conformance_test.rs + EV-BIN-001",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "MCTS TCP 4-byte little-endian framing",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/framing.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/framing.rs",
+          "symbol": "CPackFrame"
+        },
+        "parser_type": {
+          "parser": "CPackFrame::decode",
+          "schema": "mcts_4b_frame",
+          "domain_type": "CPackFrame"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_001",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_001",
+          "claim_id": "OBL-MCTS-001",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-001"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 1: MCTS TCP Framing & Header Validation",
+          "fields": {
+            "Behavioral Requirement": "The MCTS TCP stream uses 4-byte framing: `[payload_len: u16, flags: u16]` in little-endian.",
+            "Evidence Reference": "`EV-NET-001` (Frames 4, 6, 8) and `EV-BIN-001` (`CPackSocket::SendPackage`).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/gateway/mod.rs` and `crates/immortal-net/src/framing.rs`.",
+            "Verification Gate": "`cargo test --package immortal-net` (Framing unit and fuzz tests).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-002",
+      "subject": "mcts_rpc_fnv1_dispatch",
+      "claim": "Incoming MCTS marshal payloads dispatch 32-bit FNV-1 function hashes (H0=0x811c9dc5, prime=0x01000193)",
+      "evidence_criteria": "EV-BIN-001 + crates/immortal-net/src/mcts/wire.rs verified hashes; generic legacy_marshal.rs engine pending (ADOPT-10/11)",
+      "status": "in_progress",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Generic MCTS 32-bit FNV-1 dispatch engine (ADOPT-10/11)",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/legacy_marshal.rs"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-10/11 generic CMarshal 4-cache dispatch pending"
+        ],
+        "required_next_evidence": [
+          "Populate generic 1,084-fn FNV-1 dispatch table in crates/immortal-net/src/mcts/legacy_marshal.rs"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": null,
+      "doc_claims": [
+        {
+          "heading": "Claim 2: MCTS RPC Function Dispatch & Hash Lookup",
+          "fields": {
+            "Behavioral Requirement": "Incoming marshal payloads begin with a 32-bit function identifier hashed using **32-bit FNV-1** ($H_0 = \\mathtt{0x811c9dc5} = 2166136261$, prime $\\mathtt{0x01000193} = 16777619$, $H_{i+1} = ((H_i \\times 16777619) \\oplus B_i) \\pmod{2^{32}}$), matching verified MCTS hashes (`0x7a4036ab`, `0x847de68b`, `0x392dcda5`, `0x15c61937`). Invalid function hashes trigger `\"Bad marshal, out of range function [%i]\"`.",
+            "Evidence Reference": "`EV-LOG-001` (function `739393586` out of range), `EV-BIN-001` disassembly at `0x140020fcb`, and `TEMPEST_ADOPTION_LEDGER.md` (`ADOPT-11`).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` (live wire framing `[0x00, u32 fnv1, u16 count, 0x1000..0xA000]`). Note: `crates/immortal-net/src/mcts/legacy_marshal.rs` (`CMarshalMessage`) is an unaligned legacy schema unused by live MCTS (`ADOPT-10`/`ADOPT-11` pending).",
+            "Verification Gate": "Integration test decoding client marshal calls and build-time FNV-1 hash verification.",
+            "Status": "\ud83d\udfe1 In Progress (32-bit FNV-1 verified; generic `ADOPT-10`/`ADOPT-11` engine pending)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-003",
+      "subject": "mcts_two_step_handshake",
+      "claim": "Two-step MCTS TCP 9000 handshake framing (405->433, 1117->21+75)",
+      "evidence_criteria": "EV-BIN-002 + Flight 035 live client login",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Two-step MCTS TCP 9000 handshake framing",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/gateway/mod.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts/gateway/mod.rs",
+          "symbol": "AuthGateway"
+        },
+        "parser_type": {
+          "parser": "AuthGateway::bind",
+          "schema": "mcts_two_step_handshake",
+          "domain_type": "AuthGateway"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_003",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_003",
+          "claim_id": "OBL-MCTS-003",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-003"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-003"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 3: MCTS Programmatic Handshake Framing",
+          "fields": {
+            "Behavioral Requirement": "Handshake sequence operates via two-step wire framing: 1. Client Auth Request (`len: 405`, `flags: 0x0000`) triggers Server Handshake Challenge (`len: 433`, `flags: 0x0100`). 2. Client Crypto Ticket (`len: 1117`, `flags: 0x0100`) triggers Server Ticket ACK (`len: 21`, `flags: 0x0100`) and Session Subpackets (`len: 75`, containing 3 x 25-byte framed subpackets).",
+            "Evidence Reference": "`EV-NET-001` (Frames 1-10) and `EV-BIN-002` (`CPackSocket::WaitMarshal` at `0x18004e4e0`).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` and `crates/immortal-net/src/mcts/gateway/mod.rs`.",
+            "Verification Gate": "`cargo test --package immortal-net` (`test_auth_gateway_live_mcts_two_step_exchange`). Zero raw binary captures committed to source tree.",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-004",
+      "subject": "mcts_on_login_response_and_4cache_batching",
+      "claim": "OnLoginResponse (0x7a4036ab) unblocks LOBBY_STATE_2; generic CMarshal 4-cache integer batching engine (ADOPT-10) tracked for crates/immortal-net/src/mcts/legacy_marshal.rs upgrade",
+      "evidence_criteria": "EV-BIN-001 + Flight 035 live lobby unfreeze (OnLoginResponse); ADOPT-10 generic engine pending",
+      "status": "partial",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Generic CMarshal 4-cache integer batching engine (ADOPT-10)",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/legacy_marshal.rs"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-10 generic 4-cache batching pending"
+        ],
+        "required_next_evidence": [
+          "Implement generic 4-cache batching engine beyond OnLoginResponse"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": null,
+      "doc_claims": [
+        {
+          "heading": "Claim 4: MCTS `OnLoginResponse` Frame & Session Authorization",
+          "fields": {
+            "Behavioral Requirement": "Following authentication handshake completion, server emits `OnLoginResponse` (function hash `0x7a4036ab` / `2051028651`). Payload marshals `account_id` (token `118`), `player_name` (token `119`), and `session_token` (token `120`) without `0xCBBC` compression magic.",
+            "Evidence Reference": "`EV-BIN-001` (`CMarshalRow::Store` at `0x140020ee3`) and client state transition from `LOGGING IN` to `LOBBY_STATE_2` (Main Menu).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` (`create_mcts_login_response_frame`) and `crates/immortal-net/src/mcts/gateway/mod.rs`.",
+            "Verification Gate": "`cargo test --package immortal-net` (`test_mcts_login_response_frame_structure`).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-005",
+      "subject": "mcts_launch_map_and_token_table",
+      "claim": "LaunchMapInstance (0x4bee2ed8) + Table 312 Token 838/LocalNetId binding verified; full 1,084-fn / 3,731-field typed enum (ADOPT-11) pending",
+      "evidence_criteria": "EV-BIN-001 + EV-BIN-002 + Flight 035",
+      "status": "partial",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Full 1,084-fn / 3,731-field typed MCTS token table (ADOPT-11)",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/legacy_marshal.rs"
+        },
+        "required": false,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [
+          "ADOPT-11 full typed token enum pending"
+        ],
+        "required_next_evidence": [
+          "Generate complete 3,731-field typed enum beyond Table 312"
+        ],
+        "disposition": "out-of-scope",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": null,
+      "doc_claims": [
+        {
+          "heading": "Claim 5: MCTS `LaunchMapInstance` Server Socket Handoff & Table 312 Lobby Binding",
+          "fields": {
+            "Behavioral Requirement": "Server directs client to dedicated match instance using `PLAYER_SVC_LAUNCH_MAP_INSTANCE` (function hash `0x4bee2ed8` / `1273933528`). Payload contains Group `0x3002` (Token 721=5, Token 1839=60) and Group `0x4003` (Token 25=0, Token 700=match_id, Token 877=`sockaddr_in` containing target IPv4 and UDP port in network byte order). Additionally, matchmaking member binding in Table 312 (`DATA_SET_MEMBERS`) requires Token 838 (`POSITION` = 0, Group `0x3000`) and authentic 64-bit NetId (`Token 11` = `109775243102792335` / `0x0186000082462a8f`). Without Token 838 = 0 and 64-bit NetId matching `LocalNetId`, `UTgMatchLobby` classifies the local player as an opponent ('Enemy 1') on the right team, leaves friendly slots empty, and bails out of local QueueState progression.",
+            "Evidence Reference": "`EV-BIN-001` (`FUN_14008a5f0`, `UTgMatchLobby` member classification), `EV-BIN-002` (`MctsInterface.dll: FUN_1800eadd0` extracting Token 838 `POSITION`), and `EV-LOG-001` (`ReceiveChangeMap: mapGameId 1615`, `LocalNetId` initialization `109775243102792335`).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` (`create_mcts_launch_map_instance_frame`, `create_mcts_match_status_with_members_frame`), `crates/immortal-net/src/mcts/gateway/mod.rs`.",
+            "Verification Gate": "`cargo test --package immortal-net` (`test_create_mcts_launch_map_instance_frame`, `test_create_mcts_match_status_with_members_frame_structure`, `test_auth_gateway_live_mcts_two_step_exchange`).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-006",
+      "subject": "mcts_queue_status_table242",
+      "claim": "QUEUE_STATUS (0x2cdbafe1) Table 242 drives QueueState lifecycle",
+      "evidence_criteria": "EV-BIN-001 + EV-BIN-002 + Flight 035",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "MCTS QUEUE_STATUS (0x2cdbafe1) Table 242 lifecycle",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/frames/queue.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts/frames/queue.rs",
+          "symbol": "create_mcts_queue_status_frame"
+        },
+        "parser_type": {
+          "parser": "create_mcts_queue_status_frame",
+          "schema": "mcts_table_242",
+          "domain_type": "Vec<u8>"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_006",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_006",
+          "claim_id": "OBL-MCTS-006",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-006"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-006"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 6: MCTS `QUEUE_STATUS` / `SERVER_STATUS` Table 242 Dispatch",
+          "fields": {
+            "Behavioral Requirement": "Driving `CMctsQueue` and `UTgMatchLobby + 0x1d8` through the 4-stage matchmaking queue lifecycle (State 2 `MQ_QUEUED`, State 3 `MQ_INVITED`, State 4 `MQ_ACCEPTED`, State 7 `MQ_LAUNCHING`) requires dedicated server dispatch of Function ID `0x2cdbafe1` (`QUEUE_STATUS` / `SERVER_STATUS`) containing Table 242 (`MFIELD_QUEUE_STATUS`). Table 242 Row 0 encapsulates Token 36 (`MFIELD_QUEUE_STATE`, Group `0x3001`) and Token 703 (`MFIELD_QUEUE_ID` = 434, Group `0x4001`). Client binary analysis confirms `RecievedMatchStatus MCTS` does not read `QueueState` from `MATCH_STATUS` (Token 2191 is unparsed), but reads `[UTgMatchLobby + 0x1d8]`, which is populated exclusively by `QUEUE_STATUS`. Transition to `QueueState == 7` (`MQ_LAUNCHING`) is required at `0x1400d2560` in `UTgMatchLobby::Tick` to evaluate true and trigger `AUTOPICK` event `0x3af7`.",
+            "Evidence Reference": "`EV-NET-002` (`live_paladins_launch.log:1049-1055`), `EV-BIN-002` (`MctsInterface.dll: FUN_1800f5fd0` at `0x1800f617a`, `FUN_1800f3fb0`, `FUN_1800ec640`), and `ShippingPC-ChaosGame.exe` (`UTgMatchLobby` event handler at `0x1414dc043`, `UTgMatchLobby::Tick` at `0x1400d2560`).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` (`create_mcts_queue_status_frame`), `crates/immortal-net/src/mcts/gateway/mod.rs`.",
+            "Verification Gate": "`cargo test --package immortal-net` (`test_create_mcts_queue_status_frame_structure`, `test_auth_gateway_live_mcts_two_step_exchange`).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-007",
+      "subject": "mcts_query_servers_catalog",
+      "claim": "MCTS_FUNCTION_ID_QUERY_SERVERS (0xaf434825) primes CMctsQueue map prior to QUEUE_STATUS",
+      "evidence_criteria": "EV-BIN-002 + Flight 035",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "MCTS QUERY_SERVERS (0xaf434825) queue catalog prime",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/frames/queue.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts/frames/queue.rs",
+          "symbol": "create_mcts_queue_definition_frame"
+        },
+        "parser_type": {
+          "parser": "create_mcts_queue_definition_frame",
+          "schema": "mcts_query_servers_catalog",
+          "domain_type": "Vec<u8>"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_007",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_007",
+          "claim_id": "OBL-MCTS-007",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-007"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-007"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 7: Server Queue Catalog Definition Specification",
+          "fields": {
+            "Behavioral Requirement": "Client matchmaking registration requires the server to define available match queues via Function ID `0xaf434825` (`MCTS_FUNCTION_ID_QUERY_SERVERS`) carrying Token 550 (`MCTS_TOKEN_QUEUE_CATEGORY` = 1, Group `0x3001`) and Table 242 (`MFIELD_QUEUE_STATUS`, Group `0x6001`). In `MctsInterface.dll: FUN_1800f41f0` (`CMctsMatchMaking::OnQueryServers`), parsing this table instantiates `CMctsQueue` instances and populates the client internal `std::map<uint32_t, CMctsQueue*>` stored at `[this + 0x50]`. Without this frame, `CMctsMatchMaking::FindQueueById` bails out at `0x1800f4169` during subsequent `QUEUE_STATUS` events, preventing queue state transitions to `QueueState == 7` (`MQ_LAUNCHING`) and blocking UnrealScript `AUTOPICK` event `0x3af7`.",
+            "Evidence Reference": "`EV-NET-002` (`live_paladins_launch.log:1049-1055`), `EV-BIN-002` (`MctsInterface.dll: FUN_1800f41f0`, `FUN_1800f3a00`, `FUN_1800f3fb0` at `0x1800f4024`), and `ShippingPC-ChaosGame.exe` (`UTgMatchLobby::Tick` at `0x1400d2560`).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` (`create_mcts_queue_definition_frame`), `crates/immortal-net/src/mcts/gateway/mod.rs`.",
+            "Verification Gate": "`cargo test --package immortal-net` (`test_create_mcts_queue_definition_frame_structure`, `test_auth_gateway_live_mcts_two_step_exchange`).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-008",
+      "subject": "mcts_change_map_rpc",
+      "claim": "ChangeMap (0x847de68b) with Token 1536=1, Token 682=1615 commits map travel",
+      "evidence_criteria": "EV-BIN-001 + EV-BIN-002 + Flight 035",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "MCTS ChangeMap (0x847de68b) RPC dispatch",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/frames/map_travel.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts/frames/map_travel.rs",
+          "symbol": "create_mcts_change_map_frame"
+        },
+        "parser_type": {
+          "parser": "create_mcts_change_map_frame",
+          "schema": "mcts_change_map_rpc",
+          "domain_type": "Vec<u8>"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_008",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_008",
+          "claim_id": "OBL-MCTS-008",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-008"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-008"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 11: MCTS ChangeMap RPC Dispatch",
+          "fields": {
+            "Behavioral Requirement": "Transitioning an active Gazebo match lobby into dedicated map travel requires dispatching authentic `ChangeMap` RPC (function hash `0x847de68b` / `2222843531`). The payload contains Token 1536 (`COMPEL` = true (Token 1536 = 0x01), Group `0x1001`), Token 682 (`MAP_GAME_ID` = 1615, Group `0x3001`), and Token 685 (`MAP_INSTANCE_ID` = 1282927737, Group `0x4001`). Unlike legacy function ID `0xe621824e` which triggers the virtual logoff routine `(*param_1 + 0xe8)()` when Gazebo is active (`ShippingPC-ChaosGame.exe: FUN_140d39e50`), `0x847de68b` is routed to `FUN_1800da6e0` in `MctsInterface.dll`, preserving client session state and initiating map progression.",
+            "Evidence Reference": "`EV-BIN-001` (`ShippingPC-ChaosGame.exe: FUN_140d39e50` line 85), `EV-BIN-002` (`MctsInterface.dll: CMctsGameServer::ProcessMarshal` at `0x1800db730` -> `FUN_1800da6e0`), `EV-NET-002` (Flight 021 diagnostic trace `[0037.40]`).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` (`create_mcts_change_map_frame`, `MCTS_FUNCTION_ID_CHANGE_MAP`), `crates/immortal-net/src/mcts/gateway/mod.rs`.",
+            "Verification Gate": "`cargo test --package immortal-net` (`test_create_mcts_change_map_frame_structure`, `test_auth_gateway_live_mcts_two_step_exchange`).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-009",
+      "subject": "gazebo_queuestate7_launch_gate",
+      "claim": "UTgMatchLobby->QueueState == 7 or 9 required at 0x140d39f1b for ReceiveChangeMap",
+      "evidence_criteria": "EV-BIN-001 + Flight 035",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Gazebo UTgMatchLobby QueueState 7/9 launch gate",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/gateway/mod.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts/gateway/mod.rs",
+          "symbol": "AuthGatewayConfig"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_009",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_009",
+          "claim_id": "OBL-MCTS-009",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-009"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-009"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 12: Gazebo QueueState 7 Launch Gate",
+          "fields": {
+            "Behavioral Requirement": "In `ShippingPC-ChaosGame.exe`, receipt of `MATCH_STATUS` (Function ID `0x392dcda5`) in Gazebo evaluates `UTgMatchLobby->QueueState` at offset `+0x1d8`. The client enforces that `QueueState == 7` (`MQ_LAUNCHING`) or `9`. If `QueueState` is not 7 or 9, execution bails out at `0x140d39f1b`, failing to arm the map session descriptors (`[rbx+0x874]` and `[rbx+0x88c]`), which causes downstream map travel (`ReceiveChangeMap` at `0x141576a00`) to fail silently. `MATCH_STATUS` never writes `QueueState` directly, and `QUEUE_STATUS` (0x2cdbafe1) discards Token 1646 (`MCTS_TOKEN_QUEUE_STATE`). Token 1646 is parsed exclusively by `FUN_1400e5c50` under `OnQueryServers` (`0xaf434825` / `MCTS_FUNCTION_ID_QUERY_SERVERS`), updating `QueueEntry[queue_id].QueueState`. The auth gateway dispatches `OnQueryServers` (`create_mcts_queue_definition_frame(434, 1615, 7)`) to prime client memory prior to State 10. Transitioning `MATCH_STATUS` state 10 to `QueueId: 434` (from `0` in state 8) breaks the `UTgMatchLobby` queue cache, triggering `FindQueueById(434)` (`FUN_1800f4169`) and copying `QueueEntry[434].QueueState` (7) into `[UTgMatchLobby + 0x1d8]`, satisfying gate `0x140d39f1b`, while `create_mcts_change_map_frame` requires `compel = true` (`Token 1536 = 0x01`) to enforce unconditional map travel.",
+            "Evidence Reference": "`EV-BIN-001` (`ShippingPC-ChaosGame.exe: FUN_140d39e50` at `0x140d39f0d`..`0x140d39f1b`, `FUN_1400e5c50`, `FUN_1400e7500`), `EV-NET-002` (`live_paladins_launch.log:1090`), `EV-BIN-002` (`MctsInterface.dll: FUN_1800da6e0`, `FUN_1800f4169`), `MISSION-2026-IMMORTAL-RCA-QUEUE-STATE-001`.",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/gateway/mod.rs`, `crates/immortal-net/src/mcts/mod.rs` (`create_mcts_queue_definition_frame`).",
+            "Verification Gate": "`cargo test --package immortal-net` (`test_gazebo_lifecycle_state8_to_state10_transition_invariants`, `test_create_mcts_queue_definition_frame_structure`, `test_auth_gateway_live_mcts_two_step_exchange`).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-010",
+      "subject": "mcts_map_instance_assigned_table1583",
+      "claim": "MAP_INSTANCE_ASSIGNED (0x15c61937) + Table 1583 + bail-out exclusions trigger ReceiveChangeMap",
+      "evidence_criteria": "EV-BIN-001 + Flight 033/035",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "MCTS MAP_INSTANCE_ASSIGNED (0x15c61937) Table 1583",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/frames/matchmaking.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts/frames/matchmaking.rs",
+          "symbol": "create_mcts_match_composition_frame"
+        },
+        "parser_type": {
+          "parser": "create_mcts_match_composition_frame",
+          "schema": "mcts_table_1583",
+          "domain_type": "Vec<u8>"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_010",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_010",
+          "claim_id": "OBL-MCTS-010",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-010"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-010"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 13: MCTS `MAP_INSTANCE_ASSIGNED` (`0x15c61937`), Table `1583` Match Composition & Bail-Out Exclusions",
+          "fields": {
+            "Behavioral Requirement": "`ShippingPC-ChaosGame.exe` statically links the MCTS client SDK (does not import `MctsInterface.dll`) and requires Function ID `0x15c61937` (`MCTS_FUNCTION_ID_MAP_INSTANCE_ASSIGNED`) to cache match composition and commit travel to `mapGameId = 1615`. The payload must supply Token `682` (`MAP_GAME_ID` = `1615`), Token `588` (`HOST_NET_ADDR` 8-byte `sockaddr_in`), Token `685` (`MAP_INSTANCE_ID`), Table `1583` (`DATA_SET_MATCH_COMPOSITION`), and Token `2287` (`PORTAL_SESSION_ID`), while omitting bail-out/offline triggers (omit or `0` Token `1116`, omit Token `2838`, omit offline codes `{15413, 15500, 15415}` in Token `2637`).",
+            "Evidence Reference": "`EV-BIN-001` (static-linked MCTS SDK in `ShippingPC-ChaosGame.exe`), Flight 033 client logs (`Match composition cached [96E3D70]`, `ReceiveChangeMap: mapGameId 1615`), and `EV-NET-002`.",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` (`create_mcts_match_composition_frame`, `MCTS_FUNCTION_ID_MAP_INSTANCE_ASSIGNED`), `crates/immortal-net/src/mcts/gateway/mod.rs`.",
+            "Verification Gate": "`cargo test --package immortal-net` (`test_create_mcts_match_composition_frame_structure`, `test_auth_gateway_live_mcts_two_step_exchange`).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MCTS-011",
+      "subject": "mcts_tcp_0x07fe_chunk_framing",
+      "claim": "Post-login MCTS TCP headers with field0 == 0 encode a 0x07FE (2046-byte) payload chunk",
+      "evidence_criteria": "Flight 032/033 live MCTS TCP stream + mcts/gateway/tests.rs",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "MCTS post-login 0x07FE zero-length chunk framing",
+        "application_layer": "protocol",
+        "family": "mcts-tcp",
+        "target": {
+          "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/gateway/mod.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "runtime",
+        "required_fixture_authority": "protocol",
+        "required_verifier_authority": "protocol",
+        "requires_parser_type": true,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts/gateway/mod.rs",
+          "symbol": "AuthGatewayHandle"
+        },
+        "parser_type": {
+          "parser": "CPackFrame::decode",
+          "schema": "mcts_0x07fe_chunk",
+          "domain_type": "CPackFrame"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_011",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_011",
+          "claim_id": "OBL-MCTS-011",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-011"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-011"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 14: MCTS TCP `0x07FE` Post-Login Zero-Length Chunk Framing",
+          "fields": {
+            "Behavioral Requirement": "Once post-login framing begins on TCP port `9000`, an incoming 4-byte framing header whose length field `field0 == 0` (such as `[00, 00, 08, 01]`) encodes a full `0x07FE` (`2046`-byte, `MAX_PAYLOAD_LEN`) payload chunk rather than a zero-byte frame.",
+            "Evidence Reference": "Flight 032/033 live MCTS TCP captures and `EV-NET-001`.",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/gateway/mod.rs` (`handle_connection` post-login framing loop) and `crates/immortal-net/src/framing.rs` (`MAX_PAYLOAD_LEN`).",
+            "Verification Gate": "`cargo test --package immortal-net` (post-login `0x07fe` chunk integration tests).",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "OBL-MAP-001",
+      "subject": "shooting_range_map_game_id",
+      "claim": "Shootingrange_P maps to mapGameId 1615 and Team=0 safe pavilion spawn",
+      "evidence_criteria": "EV-LOG-005 + EV-BIN-001",
+      "status": "satisfied",
+      "reviewed": {
+        "obligation_version": 1,
+        "title": "Shootingrange_P mapGameId 1615 and spawn routing",
+        "application_layer": "application",
+        "family": "map-config",
+        "target": {
+          "artifact_sha256": null,
+          "application_node_id": null,
+          "semantic_node_id": null,
+          "location": "crates/immortal-net/src/mcts/tokens.rs"
+        },
+        "required": true,
+        "required_case_kinds": [
+          "positive"
+        ],
+        "required_original_authority": "static",
+        "required_fixture_authority": "unit",
+        "required_verifier_authority": "unit",
+        "requires_parser_type": false,
+        "dependency_obligation_ids": [],
+        "residual_unknown_ids": [],
+        "unavailable_authority": [],
+        "required_next_evidence": [],
+        "disposition": "active",
+        "review_evidence_ids": [
+          "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+        ]
+      },
+      "binding": {
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts/tokens.rs",
+          "symbol": "MAP_GAME_ID_SHOOTING_RANGE"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_map_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_map_001",
+          "claim_id": "OBL-MAP-001",
+          "command": "cargo test -p immortal-net",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MAP-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MAP-001"
+          }
+        }
+      },
+      "doc_claims": [
+        {
+          "heading": "Claim 10: Shooting Range Game ID & Travel URL Format",
+          "fields": {
+            "Behavioral Requirement": "The authentic client maps `Shootingrange_P` to `mapGameId = 1615` (rather than legacy queue ID 5). The online travel URL generated by `TgGame_Paladins_ShootingRange` appends `Team=255` as default neutral player option.",
+            "Evidence Reference": "`EV-NET-002` / `EV-LOG-001` (`live_paladins_launch.log:1167` and `:1172`).",
+            "Cleanroom Implementation": "`crates/immortal-net/src/mcts/mod.rs` and `crates/immortal-net/src/udp/mod.rs`.",
+            "Verification Gate": "`cargo test --all`.",
+            "Status": "\ud83d\udfe2 Verified (Exit code 0)."
+          }
+        }
+      ]
+    }
+  ]
+}

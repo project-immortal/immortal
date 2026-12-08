@@ -30,10 +30,10 @@ Project Immortal operates under strict cleanroom engineering standards supported
    - This repository contains **ZERO** copyrighted game assets (no models, textures, audio banks, maps, or binaries).
    - All extraction occurs locally and privately on the user's personal machine using their legally purchased Steam game files via `immortal-extract`.
 2. **Dirty Room / Clean Room Airlock Isolation**:
-   - Binary disassembly, decompiler analysis (Ghidra, REA), and packet traces exist strictly in gitignored dirty-room sandboxes (`.rea/`, `dirty_room/`, `disassembly/`, `captures/`).
+   - Binary disassembly, decompiler analysis (Ghidra, REA), and packet traces exist strictly in gitignored dirty-room sandboxes (`.dirtyroom/` via `$IMMORTAL_DIRTYROOM`, `.rea/`, `dirty_room/`, `disassembly/`, `captures/`).
    - Cleanroom source code is authored exclusively by engineers implementing markdown specifications and protocol RFCs (`docs/specs/`).
-3. **Typed Obligation Ledgers (`.agents/ledger/`)**:
-   - Every protocol claim is tracked in `.agents/ledger/obligation_ledger.json` (and legacy `obligations.json` / `evidence_bundle.json`) backed by immutable SHA-256 digests of source binaries and captures. Verified via `./agyis verify`.
+3. **Typed Obligation Ledgers (`.agents/ledger/slices/*.json` -> `.agents/ledger/`)**:
+   - Every protocol claim is authored in modular `.agents/ledger/slices/*.json` files and compiled via `python3 scripts/ci/generate_ledger.py` into `.agents/ledger/{obligation_ledger,obligations,evidence_bundle,manifest}.json` and `docs/specs/CLEANROOM_LEDGER.md` backed by immutable SHA-256 digests. Verified via `./agyis verify --spec` and `./agyis verify`.
 
 > [!IMPORTANT]
 > **Nominative Fair Use & Trademark Disclaimer**:  
@@ -49,7 +49,8 @@ To foster widespread archival tool adoption while preventing proprietary rogue s
 | :--- | :--- | :--- |
 | [`crates/immortal-server`](crates/immortal-server) | **AGPL-3.0** | Network copyleft ensures any server host offering public multiplayer must release source improvements back to the community. |
 | [`crates/immortal-net`](crates/immortal-net) | **AGPL-3.0** | Network copyleft covers UE3 bunch framing, protocol encoders, and auth gateway state machines. |
-| [`crates/immortal-core`](crates/immortal-core) | **Apache-2.0 OR MIT** | Permissive dual license allows game constants, math primitives, and IDs to be used in any third-party tool or client. |
+| [`crates/immortal-core`](crates/immortal-core) | **Apache-2.0 OR MIT** | Permissive dual license allows game constants, typed IDs, math primitives, and stat modifiers to be used in any third-party tool or client. |
+| [`crates/immortal-entities`](crates/immortal-entities) | **Apache-2.0 OR MIT** | Permissive dual license covers declarative champion, ability, item, map, and balance preset catalogs (`build.rs` auto-discovery & `EffectiveKit`). |
 | [`crates/immortal-extract`](crates/immortal-extract) | **Apache-2.0 OR MIT** | Permissive dual license allows game preservationists, 3D modders, and external engines (Bevy, Godot, Blender) to freely reuse UPK/TFC extraction. |
 
 ---
@@ -72,7 +73,7 @@ To foster widespread archival tool adoption while preventing proprietary rogue s
 - **[G3] Baseline E2E Multiplayer Game (M6 Active — Flights 039–041 Live-Verified)**:
   - Headless Wine retail server oracle (`ADOPT-09`), pure-Rust world-space SAT level collision (`ADOPT-01` + `WorldCollisionScene`), dual-stage hitboxes (`ADOPT-02`), and rooftop/heavy-wall physics (`ADOPT-03`).
   - **`CAP-05` Live Playable Retail Oracle (`45b442d`, [`docs/reports/CAP05_INTERACTIVE_ORACLE_REPORT.md`](docs/reports/CAP05_INTERACTIVE_ORACLE_REPORT.md))**: Captured live playable Fernando with 1st-person Flame Lance & all 5 base abilities (`LMB` `10774`, `RMB` `11059` `Default__TgDevice_ShieldFernando`, `Q` `11481`, `F` `10289`, `E` `13008` `Default__TgDevice_FernandoImmortal`), decoding `14,122 / 14,131` plaintext packets, `114` `NMT_MarshalPackage (0x27)` messages (`SEND_INVENTORY`, `COMBAT_MESSAGE`), and `106` `UActorChannel`s (`Ch 3..108`) with `0` leftover bytes.
-  - **Flights 038–041 (`7836d9c`, `237` Passing Rust Workspace Tests, `clippy -D warnings` Clean — Live-Verified)**:
+  - **Flights 038–041 + Wave 1–4 Modularization (`240` Passing Rust Workspace Tests + `84` Python Command Tests, `clippy -D warnings` Clean — Live-Verified)**:
     - **Flight 038 (`5dbe054`)**: Initial 1st-person Flame Lance (`10774`) weapon replication, `ServerStartFire`/`ServerStopFire`, and item shop wiring (`ServerPurchaseItem`).
     - **Flight 039 (`fef3599`)**: All 12 `TgDevice` channel opens (`ch=48..56, 58..60`), `0x27` `NMT_MarshalPackage` `SEND_INVENTORY` (`0x94cac4e2`) & `COMBAT_MESSAGE` (`0xfc698645`) encoders, and live 1st-person Flame Lance in `Shootingrange_P`.
     - **Flight 040 (`87bd5cd`)**: Deferred `0x27` `SEND_INVENTORY` post-possession + first `ServerMove` triggering live `ATgPawn::ReceiveInventoryData` and all 5 `UIHudSkills` ability icons on pure-Rust `immortal-server`; live interactive playtest (`FLIGHT-040_immortal_interactive`, ~63k UDP 7777 packets archived) confirmed Flame Lance, Charge, and Fireball fire end-to-end with 100+ server-detected Flame Lance hits (`struck=true dmg=35.0`) and direct Fireball collisions (`ServerQueueProjectileExplode Other=DynamicChannel(4)`).
@@ -83,7 +84,8 @@ To foster widespread archival tool adoption while preventing proprietary rogue s
       - **41k (`ef4f3f3`)**: Cleared GRI `r_bIsMission=false` (`rep=181`, `ATgRepInfo_Game + 0x31a & 1`), set `r_nGlobalLoadoutChangeOverride=1` (`rep=94`) & `r_nGlobalItemPurchaseOverride=1` (`rep=95`), and replicated `ch=46` `TgEffectManager.r_ManagedEffectList[0]` (`rep=25`, `117` bits, `nEffectGroupID=64022`) on Shield start/stop/Mount-cancel so stationary Shield stays locked forward.
       - **41l (`7836d9c`)**: Synchronized `ch=5` `r_CurrentPropValues[2]` (`PROP_IDX_POWER_POOL`, read by `ATgPawn::GetPowerPool()` `0x14121d180` against `GetMaxPowerPool()` `r_CurrentPropValues[1]=100.0` and `GetCost()=100.0`) with `ch=80` `PRI.r_nUltimateCharge` on spawn (`100.0`), Immortal cast (`0.0`), and passive/damage recharge (`0.0 -> 100.0`).
       - **Live Gameplay Confirmed**: Full `WASD`/mouse/`ESC` under normal MCTS, Flame Lance (`35`/tick + `-2` ammo + delayed regen + `40` burn DoT), Fireball (`450`), Charge (`200`), floating damage & dummy HP drain/respawn, stationary & moving `RMB` Shield + Mount cancel, `Shift` Mount/dismount, and `E` Immortal (`100% -> 0%` + AoE ring + CC-immune glow + recharge).
-  - **Next**: Core File Modularization (`PSL-INV-008`), Flight 042 (Combat Audio, VFX, Voice Lines, 3P Ult & Portrait Polish), Opt-In "Jimha's OP Fernando" Balance Preset, `ServerPurchaseItem` (`Rep=165`) / `m_CardDeck` (`OBL-PROP-001`), and `ADOPT-04` Havok NavMesh.
+  - **Landed (Waves 1–4)**: 5-crate DAG (`immortal-core -> immortal-entities / immortal-extract / immortal-net -> immortal-server`), 1-file `immortal-entities` champion auto-discovery + `EffectiveKit` + `retail-8-1`/`jimhas-op-fernando` presets, modularized `immortal-extract`/`immortal-net`/`immortal-server`, `.agents/ledger/slices/*.json` + `generate_ledger.py`, `check_modularity.py`, and `--state-dir`/`--port-offset` swarm isolation.
+  - **Next**: Flight 042 (Combat Audio, VFX, Voice Lines, 3P Ult & Portrait Polish), `ServerPurchaseItem` (`Rep=165`) / `m_CardDeck` (`OBL-PROP-001`), and `ADOPT-04` Havok NavMesh.
 - **[G4] Community Store & Ecosystem Runtime**:
   - Decentralized local/community inventory server replacing proprietary microtransactions with unlocked champions, cosmetics, and card loadouts.
 - **[G5] Modern Client Enhancements**:
@@ -103,11 +105,12 @@ graph TD
         EXE["Binaries/Win64/ShippingPC-ChaosGame.exe"]
     end
 
-    subgraph CleanroomSuite["Project Immortal Rust Workspace"]
-        EXTRACT["crates/immortal-extract<br/>(LZO/Zlib UPK, TFC & Wwise Parser)"]
-        CORE["crates/immortal-core<br/>(Types, Math, Champion Enums)"]
-        NET["crates/immortal-net<br/>(UE3 Bunch Framing & Bitstream)"]
-        SERVER["crates/immortal-server<br/>(Tokio Auth Gateway & UDP Game Daemon)"]
+    subgraph CleanroomSuite["Project Immortal Rust Workspace (Acyclic 5-Crate DAG)"]
+        CORE["crates/immortal-core<br/>(Typed IDs, Constants, Math, StatModifiers)"]
+        ENTITIES["crates/immortal-entities<br/>(1-File Champions, Items, Maps, Presets, EffectiveKit)"]
+        EXTRACT["crates/immortal-extract<br/>(UPK/TFC/Wwise, SAT Collision, immortal-upk)"]
+        NET["crates/immortal-net<br/>(bitstream/, mcts/, udp/ ActorBunchCodec)"]
+        SERVER["crates/immortal-server<br/>(combat/, replication/, runtime/, server/)"]
     end
 
     subgraph ClientRuntime["Paladins Client (Wine/Proton 9)"]
@@ -116,21 +119,27 @@ graph TD
 
     UPK --> EXTRACT
     TFC --> EXTRACT
-    EXTRACT --> CORE
+    CORE --> ENTITIES
+    CORE --> EXTRACT
     CORE --> NET
+    ENTITIES --> NET
+    CORE --> SERVER
+    ENTITIES --> SERVER
+    EXTRACT --> SERVER
     NET --> SERVER
 
     CLIENT -- "TCP/HTTP:9000 (Auth Handshake)" --> SERVER
     CLIENT -- "UDP:7777 (UE3 Bunches / Channel 0)" --> SERVER
 ```
 
-- [`crates/immortal-core`](crates/immortal-core): Shared game types, champion IDs, math primitives, and constants.
-- [`crates/immortal-extract`](crates/immortal-extract): Cleanroom UPK package parser and LZO/Zlib chunk decompressor.
-- [`crates/immortal-net`](crates/immortal-net): UE3 bitstream parser, bunch serializer, MCTS two-step handshake, and auth gateway.
-- [`crates/immortal-server`](crates/immortal-server): High-performance async game server daemon (Tokio).
-- [`scripts/dirtyroom`](scripts/dirtyroom): Isolated dirty-room reverse engineering pipeline (`dirty` CLI, headless Ghidra pre-analysis, SQLite symbol/string/RTTI indexer).
+- [`crates/immortal-core`](crates/immortal-core): Shared typed IDs (`ids.rs`), game constants (`constants.rs`), math primitives (`math.rs`), and composable `StatModifiers` / `PresetKind` (`modifiers.rs`).
+- [`crates/immortal-entities`](crates/immortal-entities): Declarative champions, items, maps, and balance presets (`build.rs` compile-time sorted auto-discovery, `validate_unique_ids()`, `EffectiveKit::resolve`).
+- [`crates/immortal-extract`](crates/immortal-extract): Cleanroom UPK parser, `immortal-upk` CLI (`bin/immortal_upk/`), LZO/Zlib/XOR decompressor, `netcache/`, `collision/` SAT, `mesh/`, `tfc/`, and `audio/`.
+- [`crates/immortal-net`](crates/immortal-net): Modular UE3 `bitstream/`, MCTS TCP `mcts/` (`tokens.rs`, `wire.rs`, `blobs.rs`, `frames/`, `gateway/`), and UDP `udp/` (`cpack_udp.rs`, `handshake.rs`, `packet.rs`, `control_msg.rs`, `marshal_pkg.rs`, `actor/`).
+- [`crates/immortal-server`](crates/immortal-server): High-performance async game server daemon (`config.rs`, `combat/`, `physics.rs`, `world.rs`, `replication/`, `runtime/{champions,maps}/`, `server/`).
+- [`scripts/dirtyroom`](scripts/dirtyroom): Isolated dirty-room reverse engineering & oracle scripts (used behind `agyis re` and `agyis oracle`).
 - [`docs/dev/DIRTYROOM_GUIDE.md`](docs/dev/DIRTYROOM_GUIDE.md): BYOD Dirty-Room scaffolding & setup guide.
-- [`docs/specs/CLEANROOM_LEDGER.md`](docs/specs/CLEANROOM_LEDGER.md): Cleanroom Obligation Ledger linking claims to immutable cryptographic evidence.
+- [`docs/specs/CLEANROOM_LEDGER.md`](docs/specs/CLEANROOM_LEDGER.md): Generated Cleanroom Obligation Ledger compiled from `.agents/ledger/slices/*.json` via `python3 scripts/ci/generate_ledger.py`.
 - [`docs/specs`](docs/specs): Formal markdown cleanroom specifications.
 
 ---
@@ -140,16 +149,22 @@ graph TD
 All contributions and builds must satisfy project-native hermetic verification:
 
 ```bash
-# 🧪 Run full workspace test suite
-cargo test
+# 🧪 Run full Rust workspace & Python command test suites
+cargo test --workspace
+pytest .agents/commands/tests/
 
-# 🩺 Code quality & linting checks
-cargo clippy
-cargo fmt --check
+# 🩺 Code quality, formatting & crate DAG modularity gates
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+python3 scripts/ci/check_modularity.py
 
-# 🛡️ Formally verify cleanroom specifications & typed obligation ledgers
-agyis verify --spec
-agyis verify
+# 📚 Build & test architectural documentation
+mdbook build docs && mdbook test docs
+
+# 🛡️ Regenerate & verify cleanroom specifications & typed obligation slices
+python3 scripts/ci/generate_ledger.py
+./agyis verify --spec
+./agyis verify
 ```
 
 ---

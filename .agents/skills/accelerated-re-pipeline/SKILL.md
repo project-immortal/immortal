@@ -45,7 +45,7 @@ This runbook captures **Paladins UE3 64-bit / MCTS** operational specifics only:
   ```
 - **Carving New Paladins Subsystems** (TCP port `9000` live capture):
   ```bash
-  tshark -r /mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0/pcaps/paladins_live_session.pcap \
+  tshark -r "${IMMORTAL_DIRTYROOM:-.dirtyroom}/pcaps/paladins_live_session.pcap" \
     -Y "tcp.port == 9000" -T fields -e tcp.payload | tr -d '\n' | xxd -r -p > scratch/new_stream.bin
   ```
 

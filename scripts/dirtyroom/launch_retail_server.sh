@@ -13,9 +13,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DIRTYROOM_ROOT="${IMMORTAL_DIRTYROOM:-$REPO_ROOT/.dirtyroom}"
-if [[ ! -d "$DIRTYROOM_ROOT" ]]; then
-    DIRTYROOM_ROOT="/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0"
-fi
 ORACLE_DIR="$DIRTYROOM_ROOT/oracle"
 PID_FILE="$ORACLE_DIR/retail_server.pid"
 LOG_FILE="$ORACLE_DIR/retail_server.log"
@@ -31,13 +28,16 @@ MULTIHOME="$DEFAULT_MULTIHOME"
 MODE="foreground" # foreground | daemon | stop | status | logs
 TAIL_LINES=50
 
+PALADINS_INSTALL_PATH="${PALADINS_INSTALL_PATH:-$HOME/.steam/steam/steamapps/common/Paladins}"
+PALADINS_BIN_DIR="${PALADINS_BIN_DIR:-$PALADINS_INSTALL_PATH/Binaries/Win64}"
+
 # Candidate binaries in priority order (isolated patched dedicated server first)
 CANDIDATE_BINS=(
     "$ORACLE_DIR/runtime/Binaries/Win64/ShippingPC-ChaosGame-Server.exe"
     "$DIRTYROOM_ROOT/binaries/ShippingPC-ChaosGame-Server.exe"
-    "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/Binaries/Win64/ShippingPC-ChaosGame-Server.exe"
+    "$PALADINS_BIN_DIR/ShippingPC-ChaosGame-Server.exe"
     "$DIRTYROOM_ROOT/binaries/ShippingPC-ChaosGame.exe"
-    "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/Binaries/Win64/ShippingPC-ChaosGame.exe"
+    "$PALADINS_BIN_DIR/ShippingPC-ChaosGame.exe"
 )
 
 usage() {

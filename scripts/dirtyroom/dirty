@@ -11,15 +11,20 @@ Forwarding calls to canonical 'agyis re' and modular 'agyis <cmd>' (ADR-034).
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-AGYIS_BIN = shutil_which = Path(sys.executable).parent / "agyis"
+AGYIS_BIN = Path(sys.executable).parent / "agyis"
 if not AGYIS_BIN.is_file():
-    AGYIS_BIN = Path("/home/kuasha/.gemini/antigravity/bin/agyis")
+    AGYIS_BIN = REPO_ROOT / "agyis"
 if not AGYIS_BIN.is_file():
-    AGYIS_BIN = Path(subprocess.run(["which", "agyis"], stdout=subprocess.PIPE, text=True).stdout.strip())
+    which_agyis = shutil.which("agyis")
+    if which_agyis:
+        AGYIS_BIN = Path(which_agyis)
+if not AGYIS_BIN.is_file():
+    AGYIS_BIN = Path.home() / ".gemini" / "antigravity" / "bin" / "agyis"
 
 
 def main():

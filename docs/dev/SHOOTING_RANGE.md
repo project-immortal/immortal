@@ -39,11 +39,14 @@ Project Immortal connects to the unmodified *Paladins: Champions of the Realm* r
   │ - Trailing stop-bit termination marker              │
   └─────────────────────┬───────────────────────────────┘
                         │
-                        ▼ (3) Level Travel & Walkability
+                        ▼ (3) Level Travel & Live Replication (Flight 041+)
   ┌─────────────────────────────────────────────────────┐
   │ - Client loads Shootingrange_P.upk package          │
   │ - NMT_MapLoaded (0x2A) -> NMT_Join (0x09)           │
-  │ - Actor Channel 3+ Fernando spawn (UNK-UDP-004 open)│
+  │ - UNK-UDP-004 CLOSED: UActorChannel opens (ch=3..81 │
+  │   + 12 TgDevice ch=48..56,58..60 + Shield deployable│
+  │ - Deferred 0x27 SEND_INVENTORY + COMBAT_MESSAGE     │
+  │ - Live Fernando combat, Mount, Burn DoT & Shop zone │
   └─────────────────────────────────────────────────────┘
 ```
 
@@ -51,21 +54,26 @@ Project Immortal connects to the unmodified *Paladins: Champions of the Realm* r
 
 ## 2. Starting the Cleanroom Server Daemon
 
-The `immortal-server` binary hosts both the MCTS TCP 9000 Auth Gateway and the UDP 7777 Game Server concurrently.
+The `immortal-server` binary hosts both the MCTS TCP `9000` Auth Gateway and the UDP `7777` Game Server concurrently, driven by declarative map & balance presets from `immortal-entities` (`crates/immortal-entities/src/maps/shooting_range.rs` and `crates/immortal-entities/src/presets/{retail_8_1,jimhas_op_fernando}.rs`, adapted by `crates/immortal-server/src/runtime/maps/shooting_range.rs`).
 
 ### Run with Cargo
 
 ```bash
-# Run server in debug mode with informative tracing
+# Run server in debug mode with informative tracing (default preset: retail-8-1)
 RUST_LOG=info cargo run -p immortal-server
 
-# Or run optimized release build
-RUST_LOG=info cargo run -p immortal-server --release
+# Run with opt-in sandbox preset or direct Shooting Range launch
+RUST_LOG=info cargo run -p immortal-server -- --preset jimhas-op-fernando --skip-match-invite
+
+# Isolate parallel swarm/worktree runs via custom ports or UPK path
+RUST_LOG=info IMMORTAL_PORT_OFFSET=100 cargo run -p immortal-server -- --upk-dir "$IMMORTAL_UPK_DIR"
 ```
 
 Expected log output confirming healthy daemon initialization:
 ```text
-INFO immortal_server: 🔥 Starting Project Immortal Server Daemon
+INFO immortal_server: 🔥 Starting Project Immortal Daemon
+INFO immortal_server: 💬 Motto: "I will not die, not yet, amigo!"
+INFO immortal_server: 🎯 Target Paladins Game Version: 8.1.5839.0
 INFO immortal_server: 🌐 Auth Gateway listening on 127.0.0.1:9000
 INFO immortal_server: 🎮 Game Server listening on UDP 0.0.0.0:7777
 INFO immortal_server: 🚀 Cleanroom server services successfully started. Press Ctrl+C to terminate.
@@ -113,17 +121,23 @@ Run the automated flight harness to execute end-to-end verification against the 
 agyis flight --target range --timeout 120
 ```
 
-Verified Flight 035 progression and remaining gate:
-1. **TCP Port 9000 Connection (Verified)**:
+Verified Flight 035–041+ live progression (`UNK-UDP-004` closed; `OBL-UDP-003` & `OBL-UDP-004` satisfied):
+1. **TCP Port 9000 Connection & MCTS Input Unlock (`89d4a60`, Verified)**:
    - Daemon logs `Accepted MCTS connection from 127.0.0.1:<port>` and handles `0x07FE` (`2046`-byte) post-login chunk framing (`field0 == 0`).
-   - Gateway delivers `OnLoginResponse`, `OnQueryServers` (`0xaf434825`), `MATCH_STATUS` State 10, `MAP_INSTANCE_ASSIGNED` (`0x15c61937` with Table `1583` & Token `2287`), `LaunchMapInstance` (`0x4bee2ed8`), and `ChangeMap` (`0x847de68b`).
+   - Gateway delivers `OnLoginResponse`, `OnQueryServers` (`0xaf434825`), `MATCH_STATUS` State 10, `MAP_INSTANCE_ASSIGNED` (`0x15c61937` with Table `1583` & Token `2287`), `LaunchMapInstance` (`0x4bee2ed8`), `ChangeMap` (`0x847de68b`), and the post-`ChangeMap` `QueueState` cache-breaker (`434 -> 435 -> 434`, `QueueState = 8`), unlocking full `WASD`/mouse/`ESC` input under normal MCTS (`agyis game start`).
    - Retail client logs `Match composition cached [96E3D70]` and `ReceiveChangeMap: mapGameId 1615`.
 2. **UDP Port 7777 Handshake & Map Travel (Verified in Flight 035)**:
    - `UNK-UDP-001`, `UNK-UDP-002`, and `UNK-UDP-005` are resolved (`Claim 15` & `Claim 16`).
    - The 7-stage Channel 0 handshake completes in `24 ms` through `NMT_Welcome` (`Shootingrange_P`, `TgGame.TgGame_Paladins_ShootingRange`), and the client logs `LoadMap: 0.0.0.0:7777/Shootingrange_P` -> `Bringing World shootingrange_p.TheWorld up for play`.
-3. **In-Game 3D Viewport & Possession (Verified in Flight 037)**:
+3. **In-Game 3D Viewport, Possession & SAT World Collision (Verified in Flight 037 `32de2e0`, `UNK-UDP-004` Closed)**:
    - Post-`Bringing World`, the client sends `0x2A` (`NMT_MapLoaded`) followed by `NMT_Join (0x09)`.
-   - Live 3D viewport rendering, archway Fernando (`ch=4`, `ch=45`, `ch=61`), playable `PlayerWalking` (`Hard(915)`) Fernando possession (`ch=5`, `ch=46`, `ch=80`), `+4600/4600` HP HUD, and `465` live `ServerMove`s grounded at `(-224.0, 0.0, 195.0)` (`0` corrections) are verified live in Flight 037 (`32de2e0`).
+   - `9` core `UActorChannel`s (`ch=3, 4, 5, 45, 46, 57, 61, 80, 81`) open with `0` errors; archway Fernando (`ch=4`, `ch=45`, `ch=61`) renders alongside playable `PlayerWalking` (`Hard(915)`) Fernando possession (`ch=5`, `ch=46`, `ch=80`), `+4600/4600` HP HUD, and `465` live `ServerMove`s grounded at `(-224.0, 0.0, 195.0)` against `WorldCollisionScene` SAT geometry (`0` corrections).
+4. **Full 5-Ability Combat, Burn DoT, Mount, Shop Zone & Ultimate Loop (Verified in Flights 038–041 `7836d9c`)**:
+   - All `12` `TgDevice` channels (`ch=48..56, 58..60`) open; deferred `0x27` `SEND_INVENTORY` populates all `5` `UIHudSkills` icons.
+   - Replicated live combat & state: Flame Lance (`10774`, `35`/tick + `-2` ammo + delayed regen `0.55s`/`50ms` + `40` burn DoT ticks every `0.4s` for `1.6s` via `COMBAT_MESSAGE`), Fireball (`11481`, `450` dmg), Charge (`10289`, `200` dmg), dynamic `RMB` Shield (`11059`) deployable (`ch=46` `TgEffectManager.r_ManagedEffectList[0]` stationary lock & idempotent reliable `CLOSE`), `Shift` Mount/dismount (`ch=58`, `11512`), `E` Immortal (`13008`, `ch=49`, `PowerPool` `100.0 -> 0.0 -> 100.0` + CC-immune aura), and spawn-room item-shop alcove tracking (`r_bIsInItemShop` via `SHOOTING_RANGE_ITEM_SHOP_BOUNDS` in `crates/immortal-entities/src/maps/shooting_range.rs`).
+5. **Entity & Preset Sources (`immortal-entities`)**:
+   - Map fixtures (`PLAYER_SPAWN`, `SHOOTING_RANGE_ITEM_SHOP_BOUNDS`, `SHOOTING_RANGE_BOTS`: Fernando, Viktor, Ying) live in `crates/immortal-entities/src/maps/shooting_range.rs` and `crates/immortal-server/src/runtime/maps/shooting_range.rs`.
+   - Balance presets live in `crates/immortal-entities/src/presets/retail_8_1.rs` (default `retail-8-1`) and `crates/immortal-entities/src/presets/jimhas_op_fernando.rs` (opt-in `jimhas-op-fernando`), resolved into `EffectiveKit` by `SessionConfig::resolve_kit` in `crates/immortal-server/src/config.rs`.
 
 ---
 

@@ -37,10 +37,10 @@ To guarantee legal invulnerability and maintain the integrity of the AFC defense
 ```text
 +---------------------------------------------------------------------------------+
 |                                 DIRTY ROOM                                      |
-|  - Tools: REA CLI (6.8.0), Ghidra, Wireshark, eBPF Tracers                     |
-|  - Targets: Binaries (Paladins.exe), UPK Packages, Network Traces              |
-|  - Location: Isolated, strictly gitignored paths (.rea/, dirty_room/, captures/) |
-|  - Agents: @agyis_investigator                                                  |
+|  - Tools: REA CLI (6.9.0+), Ghidra, Wireshark/TShark, agyis re/upk/oracle       |
+|  - Targets: ShippingPC-ChaosGame.exe, UPK Packages, Network Captures            |
+|  - Location: Isolated, strictly gitignored paths (.dirtyroom/, .rea/, captures/)|
+|  - Role: [AGYIS-ROLE: investigator] on built-in `research` / `self`             |
 +---------------------------------------------------------------------------------+
                                        |
                                        | [AIRLOCK FILTER: Formal RFCs / Specs]
@@ -49,23 +49,24 @@ To guarantee legal invulnerability and maintain the integrity of the AFC defense
 |                       CLEANROOM SPECIFICATION LAYER                             |
 |  - Location: docs/specs/**                                                      |
 |  - Artifacts: Markdown protocol specs, byte layouts, data types, packet opcodes |
-|  - Agents: @agyis_planner                                                       |
+|  - Role: [AGYIS-ROLE: planner] on built-in `research` / `self`                  |
 +---------------------------------------------------------------------------------+
                                        |
-                                       | [TYPED OBLIGATION LEDGER: .agents/ledger/]
+                                       | [MODULAR SLICES: .agents/ledger/slices/*.json]
+                                       | [python3 scripts/ci/generate_ledger.py]
                                        v
 +---------------------------------------------------------------------------------+
 |                                 CLEAN ROOM                                      |
-|  - Location: crates/** (immortal-core, immortal-extract, immortal-net, etc.)   |
+|  - Location: crates/** (immortal-{core,entities,extract,net,server})            |
 |  - Implementation: Pure Rust, zero decompiled snippets, zero proprietary dumps  |
-|  - Verification: Hermetic sub-second unit tests, agyis verify                   |
-|  - Agents: @agyis_builder, @agyis_reviewer, @agyis_custodian, @agyis_auditor     |
+|  - Verification: cargo test, check_modularity.py, pytest, agyis verify          |
+|  - Roles: [AGYIS-ROLE: builder | reviewer | custodian | auditor] (`self`/`research`)
 +---------------------------------------------------------------------------------+
 ```
 
 ### Airlock Rules
 1. **Dirty Room Artifacts Never Enter Version Control**:
-   Binary dumps, disassemblies, raw decompiled C++ code, Ghidra projects, and PCAP recordings must remain strictly inside gitignored folders (`.rea/`, `dirty_room/`, `disassembly/`, `captures/`).
+   Binary dumps, disassemblies, raw decompiled C++ code, Ghidra projects, and PCAP recordings must remain strictly inside gitignored folders (`.dirtyroom/` via `$IMMORTAL_DIRTYROOM`, `.rea/`, `dirty_room/`, `disassembly/`, `captures/`).
 2. **Cleanroom Engineers Never View Dirty Code**:
    Cleanroom implementation engineers and builders working in `crates/**` author code solely by reading cleanroom specifications in `docs/specs/` and public standards. They never directly inspect decompiled proprietary source or reverse engineering workspaces.
 3. **No Direct Copy-Pasting**:
@@ -78,11 +79,9 @@ To guarantee legal invulnerability and maintain the integrity of the AFC defense
 When conducting dirty-room observation or analyzing binary structures, contributors and agents must comply with the **Tool-Native Primacy Invariant**:
 
 ### Native Tooling Primacy
-- **Mandatory Native REA Usage**: All binary analysis, export table discovery, xref exploration, and structural decompilation must be conducted using native `rea` CLI and MCP interfaces:
-  - `rea analyze <binary>`
-  - `rea decompile <address_or_function>`
-  - `rea xrefs <symbol_or_address>`
-  - `rea search <pattern>`
+- **Mandatory Native REA, `agyis re`, and `agyis upk` Usage**: All binary analysis, export table discovery, xref exploration, UPK inspection, and structural decompilation must be conducted using project-native `agyis re` / `agyis upk` (`immortal-upk`) and native `rea` CLI/MCP interfaces:
+  - `agyis re find <term>` / `agyis re decompile <addr>` / `agyis upk props <upk> <obj>`
+  - `rea analyze <binary>` / `rea decompile <address_or_function>` / `rea xrefs <symbol_or_address>` / `rea search <pattern>`
 - **Strict Prohibition on Ad-Hoc Python Scrapers**:
   Contributors are strictly forbidden from writing disposable, ad-hoc Python scripts or custom one-off binary parsers to scrape UPK offsets or extract binary assets.
 - **Rationale**:
@@ -92,43 +91,55 @@ When conducting dirty-room observation or analyzing binary structures, contribut
 
 ---
 
-## 4. Obligation Ledger Governance (`.agents/ledger/**`)
+## 4. Obligation Ledger Governance (`.agents/ledger/slices/*.json` -> `.agents/ledger/`)
 
-Every protocol reconstruction, packet parser, and asset extractor in Project Immortal must be substantiated by an entry in the typed obligation ledger:
+Every protocol reconstruction, packet parser, and asset extractor in Project Immortal must be substantiated by an entry in the typed obligation ledger.
 
-### 1. Schema: `.agents/ledger/obligations.json`
-Each obligation record defines:
+### 1. Modular Slice Authoring & Ledger Generation
+Author new or updated claims in domain-scoped slice files under `.agents/ledger/slices/*.json` rather than hand-editing generated monolithic ledger files. Regenerate the unified ledger artifacts under `.agents/ledger/` and `docs/specs/CLEANROOM_LEDGER.md` deterministically via:
+
+```bash
+python3 scripts/ci/generate_ledger.py
+```
+
+### 2. Generated Schema & Ledger Files
+Each obligation record in the generated `.agents/ledger/obligations.json` and `.agents/ledger/obligation_ledger.json` defines:
 - `id`: Unique obligation identifier (e.g. `OBL-G1-001`, `OBL-G2-002`).
 - `subject`: The functional module or structure under investigation (e.g. `upk_package_header`, `mcts_tcp_framing`).
 - `claim`: Clear, concise functional claim (e.g. `"CookedPCConsole packages start with magic 0x9E2A83C1 and specify file version 860+"`).
 - `evidence_criteria`: The empirical verification criteria and source citation (e.g. `"Inspection of ChaosGame/CookedPCConsole package binary headers"`).
 - `status`: Lifecycle state (`"open"`, `"investigating"`, `"satisfied"`, `"verified"`).
 
-### 2. Immutable Evidence Bundles: `.agents/ledger/evidence_bundle.json`
+### 3. Immutable Evidence Bundles: `.agents/ledger/evidence_bundle.json`
 Empirical observations are recorded in an immutable evidence bundle featuring cryptographic SHA-256 digests. This guarantees that technical claims are tethered to reproducible empirical facts without checking proprietary game binaries into git.
 
-### 3. Manifest Clearance: `.agents/ledger/manifest.json`
+### 4. Manifest Clearance: `.agents/ledger/manifest.json`
 The project manifest aggregates all completed milestones and asserts zero residual unproven claims before release tagging.
 
 ---
 
-## 5. Agentic Subagent Ladder Orchestration
+## 5. Agentic Subagent Orchestration (`1x`-Quota Built-Ins + `[AGYIS-ROLE: <role>]`)
 
-Project Immortal employs an autonomous multi-agent ladder to maintain high-velocity execution while preserving strict cleanroom airlock boundaries:
+Project Immortal uses built-in **`research`** (read-only) and **`self`** (`Workspace="share"` or `"branch"`) subagents pinned at Turn 0 with **`[AGYIS-ROLE: <role>]`** markers from the **`specialist-roles`** skill (`agyis agents` / `agyis agents prompt <role>`). Legacy custom `.agents/agents/*.md` agent definitions are **retired** (`antigravity-cli#1890`) to avoid the `2.6–4x` quota multiplier and keep role governance uniform at **`1x` standard quota**.
 
-| Subagent Role | Primary Focus | Boundary / Airlock Plane | Key Responsibilities |
+| Built-In Role Pin (`[AGYIS-ROLE: ...]`) | Primary Focus | Boundary / Airlock Plane | Key Responsibilities |
 | :--- | :--- | :--- | :--- |
-| **`@agyis_investigator`** | Observation & Reverse Engineering | Dirty Room (`.rea/`, `dirty_room/`) | Disassembles binaries via `rea`, records empirical findings, calculates cryptographic hashes. |
-| **`@agyis_planner`** | Cleanroom Specification Authoring | Airlock Boundary (`docs/specs/`) | Converts observations into typed RFC specifications; registers claims in `obligations.json`. |
-| **`@agyis_builder`** | Cleanroom Implementation | Clean Room (`crates/**`) | Authors idiomatic Rust code in crates; writes sub-second hermetic tests; ensures exit code 0. |
-| **`@agyis_reviewer`** | Code Quality & Airlock Audit | Clean Room Gatekeeper | Audits code for memory safety, cleanroom airlock leaks, and architectural compliance. |
-| **`@agyis_custodian`** | Git Commit Gate & DCO Hygiene | Git History Gatekeeper | Verifies DCO 1.1 sign-offs, sanitizes unstaged diffs, guarantees atomic commits. |
-| **`@agyis_auditor`** | Release & Ledger Certification | Verification Authority | Executes `agyis verify`, checks sha256 evidence digests, certifies manifest clearance. |
+| **`investigator`** (`research` / `self`) | Observation & Reverse Engineering | Dirty Room (`.dirtyroom/`, `.rea/`) | Disassembles binaries via `agyis re` / `rea`, inspects UPKs via `agyis upk`, records SHA-256 evidence. |
+| **`planner`** (`research` / `self`) | Cleanroom Specification Authoring | Airlock Boundary (`docs/specs/`) | Converts observations into typed RFC specs; authors claims in `.agents/ledger/slices/*.json`. |
+| **`builder`** (`self`, `share`/`branch`) | Cleanroom Implementation | Clean Room (`crates/**`) | Authors idiomatic Rust in `crates/**`, runs `cargo test`, `check_modularity.py`, and `pytest`. |
+| **`reviewer`** (`research`) | Code Quality & Airlock Audit | Independent Gatekeeper | Audits diffs (`Author != Verifier`) for cleanroom leaks, DAG boundaries, and `PSL-INV-*` compliance. |
+| **`custodian`** (`self`) | Git Commit Gate & DCO Hygiene | Git History Gatekeeper | Verifies DCO 1.1 sign-offs, `generate_ledger.py` sync, and atomic commits. |
+| **`auditor`** (`research` / `self`) | Release & Ledger Certification | Verification Authority | Runs `agyis verify --spec`, `agyis verify`, `agyis audit aff --tests`, certifies manifest clearance. |
+
+### Parallel Swarm Isolation (`--state-dir` / `--port-offset`)
+When running multiple worker subagents or parallel flights simultaneously across shared worktrees:
+- **State Directory Isolation**: Pass `--state-dir <path>` (or set `IMMORTAL_STATE_DIR`) on workspace CLI invocations (`agyis game`, `agyis flight`, `agyis oracle`, `agyis record`) so each worker writes logs, PIDs, recordings, and transient artifacts to its own isolated directory instead of colliding inside `.dirtyroom/`.
+- **Port Offset Isolation**: Pass `--port-offset <offset>` (or set `IMMORTAL_PORT_OFFSET`, or pass `--game-port` / `--auth-port` directly to `immortal-server`) so concurrent server/oracle/flight workers bind disjoint TCP/UDP ports without colliding on `9000`, `7777`, or `7000`.
 
 ### Subagent Execution Invariants
-- **Healthy Context Zone**: Maintain context length under 50,000 tokens to prevent reasoning degradation.
-- **Reactive Wait Invariant**: Never poll task statuses in tight loops; await event-driven signals.
-- **Zero Verification Homework**: Never declare a task complete without executing `cargo test --workspace` and asserting exit code 0.
+- **Context Runway Discipline**: Keep active work focused and checkpoint cleanly before compaction boundaries (`agyis checkpoint status`).
+- **Reactive Wait Invariant**: Never poll background task or subagent statuses in tight loops; await reactive wakeup.
+- **Verification Gate**: Never declare a task complete without executing `cargo test --workspace`, `python3 scripts/ci/check_modularity.py`, `pytest .agents/commands/tests/`, and `agyis verify --spec` (for spec/ledger changes) and observing exit code `0`.
 
 ---
 

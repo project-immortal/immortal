@@ -387,6 +387,35 @@
       ]
     },
     {
+      "obligation_id": "OBL-COL-001",
+      "obligation_version": 1,
+      "title": "Cleanroom UPK ConvexHull SAT world collision extractor",
+      "application_layer": "application",
+      "family": "collision",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-extract/src/collision/upk_parser.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
       "obligation_id": "OBL-MCTS-001",
       "obligation_version": 1,
       "title": "MCTS TCP 4-byte little-endian framing",
@@ -425,7 +454,7 @@
         "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/gateway.rs"
+        "location": "crates/immortal-net/src/mcts/gateway/mod.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -454,7 +483,7 @@
         "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/mcts_handshake.rs"
+        "location": "crates/immortal-net/src/mcts/frames/queue.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -483,7 +512,7 @@
         "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/mcts_handshake.rs"
+        "location": "crates/immortal-net/src/mcts/frames/queue.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -512,7 +541,7 @@
         "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/mcts_handshake.rs"
+        "location": "crates/immortal-net/src/mcts/frames/map_travel.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -541,7 +570,7 @@
         "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/gateway.rs"
+        "location": "crates/immortal-net/src/mcts/gateway/mod.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -570,7 +599,7 @@
         "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/mcts_handshake.rs"
+        "location": "crates/immortal-net/src/mcts/frames/matchmaking.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -599,7 +628,7 @@
         "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/gateway.rs"
+        "location": "crates/immortal-net/src/mcts/gateway/mod.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -628,7 +657,7 @@
         "artifact_sha256": null,
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/mcts_handshake.rs"
+        "location": "crates/immortal-net/src/mcts/tokens.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -657,7 +686,7 @@
         "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/bunch.rs"
+        "location": "crates/immortal-net/src/udp/pcom_prefix.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -686,7 +715,7 @@
         "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/bitstream.rs"
+        "location": "crates/immortal-net/src/bitstream/reader.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -715,7 +744,7 @@
         "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/bunch.rs"
+        "location": "crates/immortal-net/src/udp/packet.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -744,7 +773,7 @@
         "artifact_sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/bunch.rs"
+        "location": "crates/immortal-net/src/udp/pcom_prefix.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -773,7 +802,7 @@
         "artifact_sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-server/src/replication.rs"
+        "location": "crates/immortal-server/src/replication/schemas/mod.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -793,35 +822,6 @@
       ]
     },
     {
-      "obligation_id": "OBL-COL-001",
-      "obligation_version": 1,
-      "title": "Cleanroom UPK ConvexHull SAT world collision extractor",
-      "application_layer": "application",
-      "family": "collision",
-      "target": {
-        "artifact_sha256": null,
-        "application_node_id": null,
-        "semantic_node_id": null,
-        "location": "crates/immortal-extract/src/collision.rs"
-      },
-      "required": true,
-      "required_case_kinds": [
-        "positive"
-      ],
-      "required_original_authority": "static",
-      "required_fixture_authority": "unit",
-      "required_verifier_authority": "unit",
-      "requires_parser_type": true,
-      "dependency_obligation_ids": [],
-      "residual_unknown_ids": [],
-      "unavailable_authority": [],
-      "required_next_evidence": [],
-      "disposition": "active",
-      "review_evidence_ids": [
-        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
-      ]
-    },
-    {
       "obligation_id": "OBL-COMBAT-001",
       "obligation_version": 1,
       "title": "Dual-stage cylinder + skeletal b_head hitbox and Fernando combat",
@@ -831,7 +831,7 @@
         "artifact_sha256": null,
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-server/src/combat.rs"
+        "location": "crates/immortal-server/src/combat/hitbox.rs"
       },
       "required": true,
       "required_case_kinds": [
@@ -909,6 +909,39 @@
       ]
     },
     {
+      "obligation_id": "OBL-UPK-002",
+      "obligation_version": 1,
+      "title": "Object-keyed differential UPK package patching (ADOPT-12)",
+      "application_layer": "packaging",
+      "family": "upk",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-extract/src/lib.rs"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-12 differential patching scheduled in later milestone"
+      ],
+      "required_next_evidence": [
+        "Implement .tdelta/.tobj differential patcher in immortal-extract"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
       "obligation_id": "OBL-MCTS-002",
       "obligation_version": 1,
       "title": "Generic MCTS 32-bit FNV-1 dispatch engine (ADOPT-10/11)",
@@ -918,7 +951,7 @@
         "artifact_sha256": null,
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/marshal.rs"
+        "location": "crates/immortal-net/src/mcts/legacy_marshal.rs"
       },
       "required": false,
       "required_case_kinds": [
@@ -934,7 +967,7 @@
         "ADOPT-10/11 generic CMarshal 4-cache dispatch pending"
       ],
       "required_next_evidence": [
-        "Populate generic 1,084-fn FNV-1 dispatch table in marshal.rs"
+        "Populate generic 1,084-fn FNV-1 dispatch table in crates/immortal-net/src/mcts/legacy_marshal.rs"
       ],
       "disposition": "out-of-scope",
       "review_evidence_ids": [
@@ -951,7 +984,7 @@
         "artifact_sha256": null,
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/marshal.rs"
+        "location": "crates/immortal-net/src/mcts/legacy_marshal.rs"
       },
       "required": false,
       "required_case_kinds": [
@@ -984,7 +1017,7 @@
         "artifact_sha256": null,
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-net/src/marshal.rs"
+        "location": "crates/immortal-net/src/mcts/legacy_marshal.rs"
       },
       "required": false,
       "required_case_kinds": [
@@ -1017,7 +1050,7 @@
         "artifact_sha256": null,
         "application_node_id": null,
         "semantic_node_id": null,
-        "location": "crates/immortal-server/src/replication.rs"
+        "location": "crates/immortal-server/src/replication/shop.rs"
       },
       "required": false,
       "required_case_kinds": [
@@ -1237,39 +1270,6 @@
       "review_evidence_ids": [
         "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
       ]
-    },
-    {
-      "obligation_id": "OBL-UPK-002",
-      "obligation_version": 1,
-      "title": "Object-keyed differential UPK package patching (ADOPT-12)",
-      "application_layer": "packaging",
-      "family": "upk",
-      "target": {
-        "artifact_sha256": null,
-        "application_node_id": null,
-        "semantic_node_id": null,
-        "location": "crates/immortal-extract/src/lib.rs"
-      },
-      "required": false,
-      "required_case_kinds": [
-        "positive"
-      ],
-      "required_original_authority": "static",
-      "required_fixture_authority": "unit",
-      "required_verifier_authority": "unit",
-      "requires_parser_type": false,
-      "dependency_obligation_ids": [],
-      "residual_unknown_ids": [],
-      "unavailable_authority": [
-        "ADOPT-12 differential patching scheduled in later milestone"
-      ],
-      "required_next_evidence": [
-        "Implement .tdelta/.tobj differential patcher in immortal-extract"
-      ],
-      "disposition": "out-of-scope",
-      "review_evidence_ids": [
-        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
-      ]
     }
   ],
   "manifest": {
@@ -1282,7 +1282,7 @@
           "owner_sha256": "0d604342c84e9c5b0b58fcc61812ef5f5374c00dd14b7e388d77075ae9ac1c78"
         },
         "parser_type": {
-          "parser": "UpkPackage::from_bytes",
+          "parser": "UpkPackage::open",
           "schema": "upk_v893_header",
           "domain_type": "UpkPackage"
         },
@@ -1365,6 +1365,51 @@
         }
       },
       {
+        "obligation_id": "OBL-COL-001",
+        "owner": {
+          "module_path": "crates/immortal-extract/src/collision/upk_parser.rs",
+          "symbol": "extract_world_collision",
+          "owner_sha256": "55f3a0989e9d0e32ebd29d5f58bffe79453d08e342f5c7864ad4bf25b5c1ac97"
+        },
+        "parser_type": {
+          "parser": "extract_world_collision",
+          "schema": "upk_sat_convex_hull",
+          "domain_type": "WorldCollisionExport"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_col_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_col_001",
+          "claim_id": "OBL-COL-001",
+          "command": "cargo test -p immortal-extract",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-COL-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-COL-001"
+          }
+        }
+      },
+      {
         "obligation_id": "OBL-MCTS-001",
         "owner": {
           "module_path": "crates/immortal-net/src/framing.rs",
@@ -1412,9 +1457,9 @@
       {
         "obligation_id": "OBL-MCTS-003",
         "owner": {
-          "module_path": "crates/immortal-net/src/gateway.rs",
+          "module_path": "crates/immortal-net/src/mcts/gateway/mod.rs",
           "symbol": "AuthGateway",
-          "owner_sha256": "133bdeaad456086287ce5d735f3b089f2e02a44ca10c683cae875cc811ce9178"
+          "owner_sha256": "2b2e04b690090f830af909a115de23ef083971efeee786340b606d941fa51020"
         },
         "parser_type": {
           "parser": "AuthGateway::bind",
@@ -1457,9 +1502,9 @@
       {
         "obligation_id": "OBL-MCTS-006",
         "owner": {
-          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "module_path": "crates/immortal-net/src/mcts/frames/queue.rs",
           "symbol": "create_mcts_queue_status_frame",
-          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+          "owner_sha256": "84693e84c06e390642326c38cc78ff25a982dbed367d002339423883ec77c361"
         },
         "parser_type": {
           "parser": "create_mcts_queue_status_frame",
@@ -1502,9 +1547,9 @@
       {
         "obligation_id": "OBL-MCTS-007",
         "owner": {
-          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "module_path": "crates/immortal-net/src/mcts/frames/queue.rs",
           "symbol": "create_mcts_queue_definition_frame",
-          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+          "owner_sha256": "84693e84c06e390642326c38cc78ff25a982dbed367d002339423883ec77c361"
         },
         "parser_type": {
           "parser": "create_mcts_queue_definition_frame",
@@ -1547,9 +1592,9 @@
       {
         "obligation_id": "OBL-MCTS-008",
         "owner": {
-          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "module_path": "crates/immortal-net/src/mcts/frames/map_travel.rs",
           "symbol": "create_mcts_change_map_frame",
-          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+          "owner_sha256": "72efbb47bc3dd2ae25ec041dcfa65223e51087e437e863f4f784638f79e53d17"
         },
         "parser_type": {
           "parser": "create_mcts_change_map_frame",
@@ -1592,9 +1637,9 @@
       {
         "obligation_id": "OBL-MCTS-009",
         "owner": {
-          "module_path": "crates/immortal-net/src/gateway.rs",
+          "module_path": "crates/immortal-net/src/mcts/gateway/mod.rs",
           "symbol": "AuthGatewayConfig",
-          "owner_sha256": "133bdeaad456086287ce5d735f3b089f2e02a44ca10c683cae875cc811ce9178"
+          "owner_sha256": "2b2e04b690090f830af909a115de23ef083971efeee786340b606d941fa51020"
         },
         "parser_type": null,
         "original_cases": [
@@ -1633,9 +1678,9 @@
       {
         "obligation_id": "OBL-MCTS-010",
         "owner": {
-          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "module_path": "crates/immortal-net/src/mcts/frames/matchmaking.rs",
           "symbol": "create_mcts_match_composition_frame",
-          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+          "owner_sha256": "1670ebce39e1a9e69ed6a94627471d5c3cbc67fb211f9f4f04007f31190080c0"
         },
         "parser_type": {
           "parser": "create_mcts_match_composition_frame",
@@ -1678,9 +1723,9 @@
       {
         "obligation_id": "OBL-MCTS-011",
         "owner": {
-          "module_path": "crates/immortal-net/src/gateway.rs",
+          "module_path": "crates/immortal-net/src/mcts/gateway/mod.rs",
           "symbol": "AuthGatewayHandle",
-          "owner_sha256": "133bdeaad456086287ce5d735f3b089f2e02a44ca10c683cae875cc811ce9178"
+          "owner_sha256": "2b2e04b690090f830af909a115de23ef083971efeee786340b606d941fa51020"
         },
         "parser_type": {
           "parser": "CPackFrame::decode",
@@ -1723,9 +1768,9 @@
       {
         "obligation_id": "OBL-MAP-001",
         "owner": {
-          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "module_path": "crates/immortal-net/src/mcts/tokens.rs",
           "symbol": "MAP_GAME_ID_SHOOTING_RANGE",
-          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+          "owner_sha256": "31a3320e36452160bca2ec39b666fd5f1a87586478679b93899937fd80e890ea"
         },
         "parser_type": null,
         "original_cases": [
@@ -1764,12 +1809,12 @@
       {
         "obligation_id": "OBL-UDP-001",
         "owner": {
-          "module_path": "crates/immortal-net/src/bunch.rs",
+          "module_path": "crates/immortal-net/src/udp/pcom_prefix.rs",
           "symbol": "PcomPrefix",
-          "owner_sha256": "f8e0357326fbb2cf67eb8c130b2d7fa2b45005b9c5bc1fb50368beeb2ae16670"
+          "owner_sha256": "2d645e8b91b72a8624b4f2f54ff584a9f185fb5ecad6a64ddfd71ed79cb65a97"
         },
         "parser_type": {
-          "parser": "PcomPrefix::decode",
+          "parser": "PcomPrefix::parse",
           "schema": "pcom_6b_prefix",
           "domain_type": "PcomPrefix"
         },
@@ -1809,9 +1854,9 @@
       {
         "obligation_id": "OBL-UDP-002",
         "owner": {
-          "module_path": "crates/immortal-net/src/bitstream.rs",
+          "module_path": "crates/immortal-net/src/bitstream/reader.rs",
           "symbol": "BitReader",
-          "owner_sha256": "19806f25c67ba79779ce6836ef4f93086e5929be445b54a3f167e3ca7954e488"
+          "owner_sha256": "1a1f9ba265e21ff0f88daaeb7444ffbd53421c258d850b8c56c9c327850fc1f3"
         },
         "parser_type": {
           "parser": "BitReader::read_bits",
@@ -1854,9 +1899,9 @@
       {
         "obligation_id": "OBL-UDP-005",
         "owner": {
-          "module_path": "crates/immortal-net/src/bunch.rs",
+          "module_path": "crates/immortal-net/src/udp/packet.rs",
           "symbol": "Ue3Packet::decode_with_max_bits",
-          "owner_sha256": "f8e0357326fbb2cf67eb8c130b2d7fa2b45005b9c5bc1fb50368beeb2ae16670"
+          "owner_sha256": "1b4fd715a912250f3f40502c9f0933cda8aedf00d11148d6e45d6ef6f133b3a8"
         },
         "parser_type": null,
         "original_cases": [
@@ -1895,9 +1940,9 @@
       {
         "obligation_id": "OBL-UDP-003",
         "owner": {
-          "module_path": "crates/immortal-net/src/bunch.rs",
+          "module_path": "crates/immortal-net/src/udp/pcom_prefix.rs",
           "symbol": "DedicatedControlFrame",
-          "owner_sha256": "f8e0357326fbb2cf67eb8c130b2d7fa2b45005b9c5bc1fb50368beeb2ae16670"
+          "owner_sha256": "2d645e8b91b72a8624b4f2f54ff584a9f185fb5ecad6a64ddfd71ed79cb65a97"
         },
         "parser_type": {
           "parser": "Ue3Packet::decode_with_max_bits",
@@ -1940,12 +1985,12 @@
       {
         "obligation_id": "OBL-UDP-004",
         "owner": {
-          "module_path": "crates/immortal-server/src/replication.rs",
+          "module_path": "crates/immortal-server/src/replication/schemas/mod.rs",
           "symbol": "ActorReplicationSchemas",
-          "owner_sha256": "6fa4b898076f2a7e2e25646b09e4619dd28d79779ccc074ae4832bcf7586d51d"
+          "owner_sha256": "014ee887aee933bd3a2146a456368e5c3757165c73225407959972846eeb041e"
         },
         "parser_type": {
-          "parser": "ActorReplicationSchemas::build",
+          "parser": "ActorReplicationSchemas::from_upk_dir",
           "schema": "ue3_v893_actor_channel",
           "domain_type": "ActorReplicationSchemas"
         },
@@ -1983,56 +2028,11 @@
         }
       },
       {
-        "obligation_id": "OBL-COL-001",
-        "owner": {
-          "module_path": "crates/immortal-extract/src/collision.rs",
-          "symbol": "extract_world_collision",
-          "owner_sha256": "b2d5cdd7cc558efa89011006705479cc8514961a5507ae9e6b510c80c9fda98f"
-        },
-        "parser_type": {
-          "parser": "extract_world_collision",
-          "schema": "upk_sat_convex_hull",
-          "domain_type": "WorldCollisionExport"
-        },
-        "original_cases": [
-          {
-            "kind": "positive",
-            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
-            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
-          }
-        ],
-        "fixtures": [
-          {
-            "fixture_id": "fix_obl_col_001",
-            "case_kind": "positive",
-            "authority": "unit",
-            "evidence_ids": [
-              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
-            ]
-          }
-        ],
-        "verifier": {
-          "verifier_id": "ver_obl_col_001",
-          "claim_id": "OBL-COL-001",
-          "command": "cargo test -p immortal-extract",
-          "authority": "unit",
-          "status": "pass",
-          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
-          "enumerated_obligation_ids": [
-            "OBL-COL-001"
-          ],
-          "nondeterminism": {
-            "mode": "total-order",
-            "specification": "Deterministic cleanroom verification for OBL-COL-001"
-          }
-        }
-      },
-      {
         "obligation_id": "OBL-COMBAT-001",
         "owner": {
-          "module_path": "crates/immortal-server/src/combat.rs",
+          "module_path": "crates/immortal-server/src/combat/hitbox.rs",
           "symbol": "TargetHitbox",
-          "owner_sha256": "cc6fab1bd6312011d5592a506e6973db70910ee719f647156acbb130e0bf52c8"
+          "owner_sha256": "81d41fb22638f0ee5b962984650c25e8a20d9d5c981c86f1b3742b3f794e5e0a"
         },
         "parser_type": null,
         "original_cases": [
@@ -2114,7 +2114,7 @@
         "owner": {
           "module_path": ".agents/commands/oracle.py",
           "symbol": "cmd_start",
-          "owner_sha256": "1e46847961786d292a6781434089da48acf9292c43297cb4a9650144ca9da60b"
+          "owner_sha256": "5c1c8c2517d69e6905644d6aac395a7835c7e12d9f59d9c06ac810408d7fbb1b"
         },
         "parser_type": null,
         "original_cases": [

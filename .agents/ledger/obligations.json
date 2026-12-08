@@ -14,6 +14,20 @@
     "status": "satisfied"
   },
   {
+    "id": "OBL-COL-001",
+    "subject": "adopt_01_sat_collision_extractor",
+    "claim": "Cleanroom UPK FPropertyTag + UBrushComponent/URB_BodySetup ConvexHull SAT collision extractor",
+    "evidence_criteria": "EV-UPK-003..005 + cargo test -p immortal-extract (45 unit + 12 integration incl. 413 real UPK hulls passing validate_closure(0.1))",
+    "status": "satisfied"
+  },
+  {
+    "id": "OBL-UPK-002",
+    "subject": "adopt_12_differential_upk_patching",
+    "claim": "Object-keyed differential package patching (.tdelta/.tobj)",
+    "evidence_criteria": "crates/immortal-extract",
+    "status": "planned"
+  },
+  {
     "id": "OBL-MCTS-001",
     "subject": "mcts_tcp_framing",
     "claim": "MCTS TCP Gateway framing uses 4-byte little-endian headers validated on golden_mcts_stream.bin",
@@ -24,7 +38,7 @@
     "id": "OBL-MCTS-002",
     "subject": "mcts_rpc_fnv1_dispatch",
     "claim": "Incoming MCTS marshal payloads dispatch 32-bit FNV-1 function hashes (H0=0x811c9dc5, prime=0x01000193)",
-    "evidence_criteria": "EV-BIN-001 + mcts_handshake.rs verified hashes; generic marshal.rs engine pending (ADOPT-10/11)",
+    "evidence_criteria": "EV-BIN-001 + crates/immortal-net/src/mcts/wire.rs verified hashes; generic legacy_marshal.rs engine pending (ADOPT-10/11)",
     "status": "in_progress"
   },
   {
@@ -37,7 +51,7 @@
   {
     "id": "OBL-MCTS-004",
     "subject": "mcts_on_login_response_and_4cache_batching",
-    "claim": "OnLoginResponse (0x7a4036ab) unblocks LOBBY_STATE_2; generic CMarshal 4-cache integer batching engine (ADOPT-10) tracked for marshal.rs upgrade",
+    "claim": "OnLoginResponse (0x7a4036ab) unblocks LOBBY_STATE_2; generic CMarshal 4-cache integer batching engine (ADOPT-10) tracked for crates/immortal-net/src/mcts/legacy_marshal.rs upgrade",
     "evidence_criteria": "EV-BIN-001 + Flight 035 live lobby unfreeze (OnLoginResponse); ADOPT-10 generic engine pending",
     "status": "partial"
   },
@@ -87,7 +101,7 @@
     "id": "OBL-MCTS-011",
     "subject": "mcts_tcp_0x07fe_chunk_framing",
     "claim": "Post-login MCTS TCP headers with field0 == 0 encode a 0x07FE (2046-byte) payload chunk",
-    "evidence_criteria": "Flight 032/033 live MCTS TCP stream + gateway.rs tests",
+    "evidence_criteria": "Flight 032/033 live MCTS TCP stream + mcts/gateway/tests.rs",
     "status": "satisfied"
   },
   {
@@ -147,17 +161,10 @@
     "status": "archived"
   },
   {
-    "id": "OBL-COL-001",
-    "subject": "adopt_01_sat_collision_extractor",
-    "claim": "Cleanroom UPK FPropertyTag + UBrushComponent/URB_BodySetup ConvexHull SAT collision extractor",
-    "evidence_criteria": "EV-UPK-003..005 + cargo test -p immortal-extract (45 unit + 12 integration incl. 413 real UPK hulls passing validate_closure(0.1))",
-    "status": "satisfied"
-  },
-  {
     "id": "OBL-COMBAT-001",
     "subject": "adopt_02_dual_stage_hitboxes",
     "claim": "Dual-stage cylinder + skeletal b_head sphere headshot model & Fernando kit math",
-    "evidence_criteria": "cargo test -p immortal-server (combat.rs unit tests passing)",
+    "evidence_criteria": "cargo test -p immortal-server (combat module unit tests passing)",
     "status": "satisfied"
   },
   {
@@ -165,6 +172,13 @@
     "subject": "adopt_03_rooftop_heavy_wall_physics",
     "claim": "m_bCanBaseOn cos(45 deg) angle invariant preventing vertical heavy-wall stickiness",
     "evidence_criteria": "cargo test -p immortal-server (physics.rs unit tests passing)",
+    "status": "satisfied"
+  },
+  {
+    "id": "OBL-ORACLE-001",
+    "subject": "adopt_09_headless_wine_retail_oracle",
+    "claim": "Headless Wine retail dedicated server oracle (ShippingPC-ChaosGame-Server.exe)",
+    "evidence_criteria": "EV-BIN-001 + agyis oracle test (SG_JaguarFalls_Rework_P & Shootingrange_P 6/6 milestones, UDP 127.0.0.1:7000 bound)",
     "status": "satisfied"
   },
   {
@@ -200,20 +214,6 @@
     "subject": "adopt_08_zig_injector",
     "claim": "Minimalist statically-linked research DLL injector",
     "evidence_criteria": "tools/immortal-inject",
-    "status": "planned"
-  },
-  {
-    "id": "OBL-ORACLE-001",
-    "subject": "adopt_09_headless_wine_retail_oracle",
-    "claim": "Headless Wine retail dedicated server oracle (ShippingPC-ChaosGame-Server.exe)",
-    "evidence_criteria": "EV-BIN-001 + agyis oracle test (SG_JaguarFalls_Rework_P & Shootingrange_P 6/6 milestones, UDP 127.0.0.1:7000 bound)",
-    "status": "satisfied"
-  },
-  {
-    "id": "OBL-UPK-002",
-    "subject": "adopt_12_differential_upk_patching",
-    "claim": "Object-keyed differential package patching (.tdelta/.tobj)",
-    "evidence_criteria": "crates/immortal-extract",
     "status": "planned"
   }
 ]

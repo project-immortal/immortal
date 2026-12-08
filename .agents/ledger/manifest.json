@@ -1,7 +1,7 @@
 {
   "status": "verified",
   "updated_at": "2026-12-08",
-  "baseline_commit": "b366725",
+  "baseline_commit": "65f5edd",
   "evidence_hash": "4e6c75a8b6144e6fbec134dbbc6a13f29df1763cc7ff528ff5406a624f7b7885",
   "counts": {
     "total": 31,
@@ -20,6 +20,10 @@
     },
     {
       "id": "OBL-G1-002",
+      "status": "satisfied"
+    },
+    {
+      "id": "OBL-COL-001",
       "status": "satisfied"
     },
     {
@@ -71,7 +75,11 @@
       "status": "satisfied"
     },
     {
-      "id": "OBL-COL-001",
+      "id": "OBL-UDP-003",
+      "status": "satisfied"
+    },
+    {
+      "id": "OBL-UDP-004",
       "status": "satisfied"
     },
     {
@@ -85,17 +93,13 @@
     {
       "id": "OBL-ORACLE-001",
       "status": "satisfied"
-    },
-    {
-      "id": "OBL-UDP-003",
-      "status": "satisfied"
-    },
-    {
-      "id": "OBL-UDP-004",
-      "status": "satisfied"
     }
   ],
   "open_obligations": [
+    {
+      "id": "OBL-UPK-002",
+      "status": "planned"
+    },
     {
       "id": "OBL-MCTS-002",
       "status": "in_progress"
@@ -134,10 +138,6 @@
     },
     {
       "id": "OBL-INJECT-001",
-      "status": "planned"
-    },
-    {
-      "id": "OBL-UPK-002",
       "status": "planned"
     }
   ]

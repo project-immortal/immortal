@@ -26,7 +26,7 @@ public class ExportGhidraData extends GhidraScript {
         if (envDir != null && !envDir.trim().isEmpty()) {
             outDir = new File(envDir, "symbols");
         } else {
-            outDir = new File("/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0/symbols");
+            outDir = new File(".dirtyroom", "symbols");
         }
         if (!outDir.exists()) {
             outDir.mkdirs();

@@ -15,17 +15,17 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib.common import (
-    RECORD_PID_FILE,
-    REPO_ROOT,
     check_dependencies,
     pid_is_running,
     start_recording,
     stop_recording,
 )
+from lib.env import get_recorder_pid_file, get_recordings_dir
 
 
 def cmd_record_status(args):
-    if not os.path.exists(RECORD_PID_FILE):
+    pid_file = str(get_recorder_pid_file(getattr(args, "state_dir", None)))
+    if not os.path.exists(pid_file):
         if getattr(args, "json", False):
             print(json.dumps({"active": False}))
         else:
@@ -33,9 +33,9 @@ def cmd_record_status(args):
         return 0
 
     try:
-        with open(RECORD_PID_FILE, "r") as f:
+        with open(pid_file, "r") as f:
             state = json.load(f)
-    except Exception:
+    except (OSError, json.JSONDecodeError):
         state = {}
 
     pid = state.get("pid")
@@ -43,8 +43,8 @@ def cmd_record_status(args):
     is_active = pid and pid_is_running(pid)
 
     if not is_active:
-        if os.path.exists(RECORD_PID_FILE):
-            os.remove(RECORD_PID_FILE)
+        if os.path.exists(pid_file):
+            os.remove(pid_file)
         if getattr(args, "json", False):
             print(json.dumps({"active": False, "stale_cleaned": True}))
         else:
@@ -84,7 +84,7 @@ def cmd_record_status(args):
 
 def cmd_record_clip(args):
     check_dependencies(["gpu-screen-recorder"])
-    recordings_dir = REPO_ROOT / "scratch" / "recordings"
+    recordings_dir = get_recordings_dir(getattr(args, "state_dir", None))
     recordings_dir.mkdir(parents=True, exist_ok=True)
 
     duration = float(args.duration or 5.0)
@@ -121,38 +121,52 @@ def cmd_record_clip(args):
     return 0
 
 
-def main():
+def _add_state_dir_flag(parser: argparse.ArgumentParser, suppress_default: bool = False) -> None:
+    default_val = argparse.SUPPRESS if suppress_default else None
+    parser.add_argument(
+        "--state-dir",
+        default=default_val,
+        help="Isolated runtime state directory (overrides $IMMORTAL_STATE_DIR)",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    shared_opts = argparse.ArgumentParser(add_help=False)
+    _add_state_dir_flag(shared_opts, suppress_default=True)
+
     parser = argparse.ArgumentParser(
         prog="agyis record",
         description="Hardware-accelerated screen recording and clipping via gpu-screen-recorder",
     )
+    _add_state_dir_flag(parser, suppress_default=False)
     sub = parser.add_subparsers(dest="record_cmd", help="Recorder subcommand")
 
-    # start
-    p_start = sub.add_parser("start", help="Start background screen recording")
+    p_start = sub.add_parser("start", parents=[shared_opts], help="Start background screen recording")
     p_start.add_argument("--output", "-o", help="Target output MP4 file path")
     p_start.add_argument("--agent", action="store_true", default=True, help="Use agent preset (1720x720 @ 3fps)")
     p_start.add_argument("--resolution", "-s", help="Custom resolution (e.g. 1920x1080)")
     p_start.add_argument("--fps", "-f", type=int, help="Frames per second")
     p_start.add_argument("--window", "-w", default="screen", help="Window or 'screen'")
 
-    # stop
-    sub.add_parser("stop", help="Stop active screen recording")
+    sub.add_parser("stop", parents=[shared_opts], help="Stop active screen recording")
 
-    # status
-    p_stat = sub.add_parser("status", help="Inspect recording status")
+    p_stat = sub.add_parser("status", parents=[shared_opts], help="Inspect recording status")
     p_stat.add_argument("--json", action="store_true", help="Output JSON")
 
-    # clip
-    p_clip = sub.add_parser("clip", help="Record a short fixed-duration clip")
+    p_clip = sub.add_parser("clip", parents=[shared_opts], help="Record a short fixed-duration clip")
     p_clip.add_argument("--duration", "-d", type=float, default=5.0, help="Clip duration in seconds")
     p_clip.add_argument("--output", "-o", help="Target output MP4 file path")
     p_clip.add_argument("--agent", action="store_true", default=True, help="Use agent preset")
     p_clip.add_argument("--resolution", "-s", help="Custom resolution")
     p_clip.add_argument("--fps", "-f", type=int, help="Frames per second")
     p_clip.add_argument("--window", "-w", default="screen", help="Window or 'screen'")
+    return parser
 
-    args = parser.parse_args()
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    state_dir = getattr(args, "state_dir", None)
     if not args.record_cmd or args.record_cmd == "status":
         return cmd_record_status(args)
     if args.record_cmd == "start":
@@ -162,9 +176,10 @@ def main():
             resolution=args.resolution,
             fps=args.fps,
             window=args.window,
+            state_dir=state_dir,
         )
     if args.record_cmd == "stop":
-        return stop_recording()
+        return stop_recording(state_dir=state_dir)
     if args.record_cmd == "clip":
         return cmd_record_clip(args)
 

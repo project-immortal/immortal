@@ -1,14 +1,32 @@
 # System Architecture & Crates 🏗️
 
-The Project Immortal workspace is structured as a modular Rust workspace:
+The Project Immortal workspace is structured as a modular 5-crate Rust workspace enforcing an acyclic dependency DAG (`immortal-core -> immortal-entities / immortal-extract / immortal-net -> immortal-server`):
 
 ```text
 crates/
-├── immortal-core/       # [Apache-2.0 / MIT] Primitives, game IDs, champion enums
-├── immortal-extract/    # [Apache-2.0 / MIT] Cooked UPK v893 parser, immortal-upk CLI, LZO/0x202 XOR decompressor, FPropertyTag (incl. RF_HAS_STACK), FClassNetCache, ADOPT-01 SAT & world-space collision, TFC/Wwise
-├── immortal-net/        # [AGPL-3.0] UE3 bit-packed bunches, UPackageMapLevel, ActorBunchCodec, Channel 0 NMT_UsesOpt/NMT_Have/NMT_MarshalPackage (0x27), MCTS gateway
-└── immortal-server/     # [AGPL-3.0] Tokio MCTS + UDP 7777 game daemon, live UActorChannel opens (core + 12 TgDevice + dynamic Shield deployables), world.rs SAT movement authority, ADOPT-02 combat, ADOPT-03 physics
+├── immortal-core/       # [Apache-2.0 OR MIT] Constants, typed newtype IDs, Vector3/Rotator math, StatModifiers & PresetKind
+├── immortal-entities/   # [Apache-2.0 OR MIT] Declarative champions/items/maps/presets (build.rs sorted auto-discovery), validate_unique_ids(), EffectiveKit::resolve
+├── immortal-extract/    # [Apache-2.0 OR MIT] Cooked UPK v893 parser, immortal-upk CLI, chunk/LZO/0x202 XOR, property tags, netcache/, collision/ (ADOPT-01 SAT), mesh/, tfc/, audio/
+├── immortal-net/        # [AGPL-3.0] Modular UE3 bitstream/, mcts/ ({tokens,wire,blobs,frames,gateway}), and udp/ ({cpack_udp,handshake,packet,control_msg,marshal_pkg,actor/})
+└── immortal-server/     # [AGPL-3.0] Tokio MCTS + UDP 7777 daemon: config/, combat/, physics, world SAT, replication/ ({actors,dispatch,session,shop,schemas,writers}), runtime/ ({champions,maps}), server/
 ```
+
+```mermaid
+flowchart LR
+    CORE["immortal-core<br/>(Apache-2.0 OR MIT)"] --> ENTITIES["immortal-entities<br/>(Apache-2.0 OR MIT)"]
+    CORE --> EXTRACT["immortal-extract<br/>(Apache-2.0 OR MIT)"]
+    CORE --> NET["immortal-net<br/>(AGPL-3.0)"]
+    ENTITIES --> NET
+    CORE --> SERVER["immortal-server<br/>(AGPL-3.0)"]
+    ENTITIES --> SERVER
+    EXTRACT --> SERVER
+    NET --> SERVER
+```
+
+Architectural boundaries and modular verification gates:
+- **Crate DAG & Modularity Gate**: `python3 scripts/ci/check_modularity.py`
+- **Cleanroom Ledger Generation & Verification**: `.agents/ledger/slices/*.json` -> `python3 scripts/ci/generate_ledger.py` -> `./agyis verify --spec && ./agyis verify`
+- **Workspace Test Suites**: `cargo test --workspace` and `pytest .agents/commands/tests/`
 
 ## Protocol Overview
 1. **Auth & Lobby Gateway Handshake (`127.0.0.1:9000`)**:
