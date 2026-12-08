@@ -9,9 +9,12 @@
 //! and Fernando pawn actor replication.
 
 pub mod combat;
-pub mod game_server;
+pub mod config;
 pub mod physics;
 pub mod replication;
+pub mod runtime;
+pub mod server;
+pub use server as game_server;
 pub mod world;
 
 pub use combat::{
@@ -24,9 +27,9 @@ pub use combat::{
     IMMORTAL_AURA_RADIUS_UU, IMMORTAL_DURATION_SEC, IMMORTAL_MIN_HEALTH_FLOOR, SHIELD_HEIGHT_UU,
     SHIELD_MAX_HP, SHIELD_WIDTH_UU,
 };
-pub use game_server::{
-    ClientSession, GameServer, GameServerConfig, GameServerHandle, SessionConfig, SessionPhase,
-    DEFAULT_PALADINS_UPK_DIR, ENV_IMMORTAL_UPK_DIR, MAX_SESSIONS,
+pub use config::{
+    detect_default_upk_dir, GameServerConfig, SessionConfig, DEFAULT_WELCOME_GAME_CLASS,
+    DEFAULT_WELCOME_LEVEL, ENV_IMMORTAL_PRESET, ENV_IMMORTAL_UPK_DIR, MAX_SESSIONS,
 };
 pub use physics::{
     evaluate_surface_interaction, resolve_surface_velocity, SurfaceInteraction,
@@ -51,4 +54,5 @@ pub use replication::{
     STATE_NAME_PLAYER_WALKING, STATE_NAME_SPECTATING, TASK_FORCE_CHANNEL_INDEX,
     TG_GAME_TYPE_SHOOTING_RANGE,
 };
+pub use server::{ClientSession, GameServer, GameServerHandle, SessionPhase};
 pub use world::{FlameLanceAttackResult, MoveResolution, WorldCollisionScene, PHYS_FALLING};

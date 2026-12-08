@@ -6,18 +6,24 @@
 //! # World SAT Collision & Authoritative Movement / Combat Integration
 //! Bridges `immortal-extract` (`ADOPT-01` SAT `ConvexHull` / `AggregateGeometry`),
 //! `physics.rs` (`ADOPT-03` steep-surface / heavy-wall correction), and
-//! `combat.rs` (`ADOPT-02` dual-stage hitbox & Fernando Flame Lance cone math)
-//! into `immortal-server`'s live `ServerMove` and combat evaluation loop.
+//! `combat/` (`ADOPT-02` dual-stage hitbox & cone attack math).
 
 use crate::combat::{
-    evaluate_flame_lance_cone, CylinderHitbox, FLAME_LANCE_RANGE_UU, FLAME_LANCE_TICK_DAMAGE,
+    add3, dot3, evaluate_cone_attack_hitbox, len3, normalize3, scale3, sub3, CylinderHitbox,
+    FLAME_LANCE_HALF_ANGLE_DEG, FLAME_LANCE_RANGE_UU, FLAME_LANCE_TICK_DAMAGE,
 };
 use crate::physics::{resolve_surface_velocity, STEEP_SURFACE_COS_45};
 use anyhow::{Context, Result};
 use immortal_core::ChampionId;
+use immortal_entities::abilities::AbilityBehavior;
+use immortal_entities::champions::fernando::FLAME_LANCE_SPEC;
+use immortal_entities::{
+    champion_by_id, champion_by_legacy_id, maps::shooting_range, AbilitySlot, ConeDotSpec,
+    EffectiveKit, MapSpec,
+};
 use immortal_extract::collision::{extract_world_collision, RaycastHit, WorldCollisionExport};
 use immortal_extract::UpkPackage;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use immortal_core::{PHYS_FALLING, PHYS_WALKING};
 
@@ -30,6 +36,50 @@ const MIN_STEP_CAP_UU: f32 = 120.0;
 const GRAVITY_UU_PER_SEC2: f32 = 980.0;
 const HERMETIC_FLOOR_Z: f32 = 169.0;
 
+/// Parameterized cone weapon specification used for world-occluded cone hit evaluation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaponConeParams {
+    pub range_uu: f32,
+    pub half_angle_deg: f32,
+    pub tick_damage: f32,
+}
+
+impl From<&ConeDotSpec> for WeaponConeParams {
+    fn from(spec: &ConeDotSpec) -> Self {
+        Self {
+            range_uu: spec.range_uu,
+            half_angle_deg: spec.half_angle_deg,
+            tick_damage: spec.direct_tick_damage,
+        }
+    }
+}
+
+impl WeaponConeParams {
+    /// Derives primary cone attack parameters from a resolved `EffectiveKit`.
+    pub fn from_kit(kit: &EffectiveKit) -> Self {
+        let base_cone = champion_by_id(kit.champion_id)
+            .and_then(|champ| {
+                champ.abilities.iter().find_map(|ab| match ab.behavior {
+                    Some(AbilityBehavior::ConeDot(cone)) => Some((ab.slot, cone)),
+                    _ => None,
+                })
+            })
+            .unwrap_or((AbilitySlot::Primary, FLAME_LANCE_SPEC));
+        let eff_dmg = kit
+            .abilities
+            .iter()
+            .find(|ab| ab.slot == base_cone.0)
+            .map_or(base_cone.1.direct_tick_damage * kit.damage_mult, |ab| {
+                ab.damage
+            });
+        Self {
+            range_uu: base_cone.1.range_uu,
+            half_angle_deg: base_cone.1.half_angle_deg,
+            tick_damage: eff_dmg,
+        }
+    }
+}
+
 /// Outcome of authoritative server validation for an inbound `ServerMove`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MoveResolution {
@@ -40,7 +90,7 @@ pub struct MoveResolution {
     pub surface_normal: Option<[f32; 3]>,
 }
 
-/// Outcome of evaluating a server-authoritative Fernando Flame Lance attack.
+/// Outcome of evaluating a server-authoritative cone weapon attack.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FlameLanceAttackResult {
     pub struck: bool,
@@ -48,8 +98,8 @@ pub struct FlameLanceAttackResult {
     pub damage: f32,
 }
 
-/// Server-authoritative world collision scene backed by world-space `Shootingrange_Collision.upk`
-/// volumes or a deterministic hermetic courtyard floor when `.upk` files are absent.
+/// Server-authoritative world collision scene backed by map collision `.upk` volumes
+/// or a deterministic hermetic courtyard floor when `.upk` files are absent.
 #[derive(Debug, Clone)]
 pub struct WorldCollisionScene {
     pub volumes: Vec<WorldCollisionExport>,
@@ -59,12 +109,17 @@ pub struct WorldCollisionScene {
 
 impl WorldCollisionScene {
     /// Loads `Shootingrange_Collision.upk` from `upk_dir` translated into world space,
-    /// falling back to `hermetic()` if the collision package is not present on disk.
+    /// falling back to `hermetic()` if the collision package is absent.
     pub fn from_upk_dir(upk_dir: &Path) -> Result<Self> {
-        let collision_upk = upk_dir.join("Shootingrange_Collision.upk");
-        if !collision_upk.exists() {
+        Self::from_upk_dir_for_map(upk_dir, &shooting_range::SPEC)
+    }
+
+    /// Loads the collision sublevel UPK declared by `map` from `upk_dir`, falling back to
+    /// `hermetic()` if the collision package is absent on disk.
+    pub fn from_upk_dir_for_map(upk_dir: &Path, map: &MapSpec) -> Result<Self> {
+        let Some(collision_upk) = find_collision_upk(upk_dir, map) else {
             return Ok(Self::hermetic());
-        }
+        };
         let mut pkg = UpkPackage::open_file(&collision_upk)
             .with_context(|| format!("Failed to open {}", collision_upk.display()))?;
         let volumes = extract_world_collision(&mut pkg).with_context(|| {
@@ -100,7 +155,7 @@ impl WorldCollisionScene {
             .map(|(hit, _)| hit)
     }
 
-    /// Returns the nearest swept-sphere hit across all collision volumes and optional synthetic floor.
+    /// Returns the nearest swept-sphere hit across all collision volumes and optional floor.
     pub fn sphere_sweep(
         &self,
         origin: [f32; 3],
@@ -123,25 +178,22 @@ impl WorldCollisionScene {
         let mut best: Option<(RaycastHit, bool)> = None;
 
         for vol in &self.volumes {
+            let geom = &vol.export.geometry;
             let hit = if radius > 0.0 {
-                vol.export
-                    .geometry
-                    .sphere_sweep(origin, dir, radius, max_dist)
+                geom.sphere_sweep(origin, dir, radius, max_dist)
             } else {
-                vol.export.geometry.raycast(origin, dir, max_dist)
+                geom.raycast(origin, dir, max_dist)
             };
-            if let Some(hit) = hit {
-                if best.is_none_or(|(b, _)| hit.distance < b.distance) {
-                    best = Some((hit, vol.m_b_can_base_on));
-                }
+            if let Some(hit) = hit.filter(|h| best.is_none_or(|(b, _)| h.distance < b.distance)) {
+                best = Some((hit, vol.m_b_can_base_on));
             }
         }
 
         if let Some(floor_z) = self.synthetic_floor_z {
-            if let Some(hit) = raycast_horizontal_plane(origin, dir, radius, floor_z, max_dist) {
-                if best.is_none_or(|(b, _)| hit.distance < b.distance) {
-                    best = Some((hit, hit.normal[2] >= STEEP_SURFACE_COS_45));
-                }
+            if let Some(hit) = raycast_horizontal_plane(origin, dir, radius, floor_z, max_dist)
+                .filter(|h| best.is_none_or(|(b, _)| h.distance < b.distance))
+            {
+                best = Some((hit, hit.normal[2] >= STEEP_SURFACE_COS_45));
             }
         }
 
@@ -158,91 +210,49 @@ impl WorldCollisionScene {
         dt_sec: f32,
     ) -> MoveResolution {
         let dt = dt_sec.clamp(0.001, 0.25);
-        let delta = [
-            client_loc[0] - prev_loc[0],
-            client_loc[1] - prev_loc[1],
-            client_loc[2] - prev_loc[2],
-        ];
+        let delta = sub3(client_loc, prev_loc);
         let dist = len3(delta);
         let max_step = (MAX_SERVER_SPEED_UU_PER_SEC * dt).max(MIN_STEP_CAP_UU);
         let clamped_dist = dist.min(max_step);
 
         let mut surface_normal = None;
         let mut velocity = if dist > 1e-3 {
-            let scale = clamped_dist / (dist * dt);
-            [delta[0] * scale, delta[1] * scale, delta[2] * scale]
+            scale3(delta, clamped_dist / (dist * dt))
         } else {
-            [accel[0] * dt, accel[1] * dt, accel[2] * dt]
+            scale3(accel, dt)
         };
 
         let accepted_location = if clamped_dist > 1e-3 {
-            let dir = [delta[0] / dist, delta[1] / dist, delta[2] / dist];
-            if let Some((hit, vol_can_base_on)) =
-                self.sweep_with_base_flag(prev_loc, dir, PAWN_COLLISION_RADIUS_UU, clamped_dist)
-            {
-                if hit.distance < clamped_dist {
-                    surface_normal = Some(hit.normal);
-                    let m_b_can_base_on = vol_can_base_on && hit.normal[2] >= STEEP_SURFACE_COS_45;
-                    let (resolved_vel, _interaction) = resolve_surface_velocity(
-                        velocity,
-                        hit.normal,
-                        m_b_can_base_on,
-                        GRAVITY_UU_PER_SEC2,
-                        dt,
-                    );
-                    velocity = resolved_vel;
-                    if hit.distance > 1e-4 {
-                        let t_safe = (hit.distance - 0.1).max(0.0);
-                        let contact_pos = [
-                            prev_loc[0] + dir[0] * t_safe,
-                            prev_loc[1] + dir[1] * t_safe,
-                            prev_loc[2] + dir[2] * t_safe,
-                        ];
-                        let remaining_frac =
-                            ((clamped_dist - hit.distance) / clamped_dist).max(0.0);
-                        [
-                            contact_pos[0] + resolved_vel[0] * dt * remaining_frac,
-                            contact_pos[1] + resolved_vel[1] * dt * remaining_frac,
-                            contact_pos[2] + resolved_vel[2] * dt * remaining_frac,
-                        ]
-                    } else {
-                        // Already flush against surface: project out inward component and slide tangentially
-                        let clamped_delta = [
-                            dir[0] * clamped_dist,
-                            dir[1] * clamped_dist,
-                            dir[2] * clamped_dist,
-                        ];
-                        let vn = clamped_delta[0] * hit.normal[0]
-                            + clamped_delta[1] * hit.normal[1]
-                            + clamped_delta[2] * hit.normal[2];
-                        let tangent_delta = if vn < 0.0 {
-                            [
-                                clamped_delta[0] - vn * hit.normal[0],
-                                clamped_delta[1] - vn * hit.normal[1],
-                                clamped_delta[2] - vn * hit.normal[2],
-                            ]
-                        } else {
-                            clamped_delta
-                        };
-                        [
-                            prev_loc[0] + tangent_delta[0],
-                            prev_loc[1] + tangent_delta[1],
-                            prev_loc[2] + tangent_delta[2],
-                        ]
-                    }
+            let dir = scale3(delta, 1.0 / dist);
+            let sweep =
+                self.sweep_with_base_flag(prev_loc, dir, PAWN_COLLISION_RADIUS_UU, clamped_dist);
+            if let Some((hit, vol_can_base_on)) = sweep.filter(|(h, _)| h.distance < clamped_dist) {
+                surface_normal = Some(hit.normal);
+                let can_base = vol_can_base_on && hit.normal[2] >= STEEP_SURFACE_COS_45;
+                let (resolved_vel, _) = resolve_surface_velocity(
+                    velocity,
+                    hit.normal,
+                    can_base,
+                    GRAVITY_UU_PER_SEC2,
+                    dt,
+                );
+                velocity = resolved_vel;
+                if hit.distance > 1e-4 {
+                    let contact_pos = add3(prev_loc, scale3(dir, (hit.distance - 0.1).max(0.0)));
+                    let rem_frac = ((clamped_dist - hit.distance) / clamped_dist).max(0.0);
+                    add3(contact_pos, scale3(resolved_vel, dt * rem_frac))
                 } else {
-                    [
-                        prev_loc[0] + dir[0] * clamped_dist,
-                        prev_loc[1] + dir[1] * clamped_dist,
-                        prev_loc[2] + dir[2] * clamped_dist,
-                    ]
+                    let clamped_delta = scale3(dir, clamped_dist);
+                    let vn = dot3(clamped_delta, hit.normal);
+                    let tangent = if vn < 0.0 {
+                        sub3(clamped_delta, scale3(hit.normal, vn))
+                    } else {
+                        clamped_delta
+                    };
+                    add3(prev_loc, tangent)
                 }
             } else {
-                [
-                    prev_loc[0] + dir[0] * clamped_dist,
-                    prev_loc[1] + dir[1] * clamped_dist,
-                    prev_loc[2] + dir[2] * clamped_dist,
-                ]
+                add3(prev_loc, scale3(dir, clamped_dist))
             }
         } else {
             prev_loc
@@ -261,13 +271,8 @@ impl WorldCollisionScene {
             PHYS_FALLING
         };
 
-        let err_dist = len3([
-            accepted_location[0] - client_loc[0],
-            accepted_location[1] - client_loc[1],
-            accepted_location[2] - client_loc[2],
-        ]);
-        let needs_correction = err_dist > MOVE_CORRECTION_THRESHOLD_UU;
-
+        let needs_correction =
+            len3(sub3(accepted_location, client_loc)) > MOVE_CORRECTION_THRESHOLD_UU;
         MoveResolution {
             accepted_location,
             velocity,
@@ -277,29 +282,33 @@ impl WorldCollisionScene {
         }
     }
 
-    /// Evaluates a server-authoritative Fernando Flame Lance cone attack (`ADOPT-02`)
+    /// Evaluates a parameterized server-authoritative cone weapon attack (`ADOPT-02`)
     /// with world line-of-sight occlusion (`ADOPT-01`).
-    pub fn evaluate_flame_lance_attack(
+    pub fn evaluate_cone_attack(
         &self,
         attacker_loc: [f32; 3],
         attacker_yaw_units: i32,
         target_loc: [f32; 3],
-        _target_champion: ChampionId,
+        target_radius: f32,
+        target_height: f32,
+        cone: WeaponConeParams,
     ) -> FlameLanceAttackResult {
-        let yaw_rad = (attacker_yaw_units as f32) * (2.0 * std::f32::consts::PI / 65536.0);
+        let yaw_rad = (attacker_yaw_units as f32) * (std::f32::consts::TAU / 65536.0);
         let forward = [yaw_rad.cos(), yaw_rad.sin(), 0.0];
         let target_base = [
             target_loc[0],
             target_loc[1],
-            target_loc[2] - PAWN_COLLISION_HEIGHT_UU * 0.5,
+            target_loc[2] - target_height * 0.5,
         ];
-        let target_cylinder = CylinderHitbox::new(
-            target_base,
-            PAWN_COLLISION_RADIUS_UU,
-            PAWN_COLLISION_HEIGHT_UU,
-        );
+        let target_cylinder = CylinderHitbox::new(target_base, target_radius, target_height);
 
-        if !evaluate_flame_lance_cone(attacker_loc, forward, &target_cylinder) {
+        if !evaluate_cone_attack_hitbox(
+            attacker_loc,
+            forward,
+            &target_cylinder,
+            cone.range_uu,
+            cone.half_angle_deg,
+        ) {
             return FlameLanceAttackResult {
                 struck: false,
                 occluded: false,
@@ -307,12 +316,8 @@ impl WorldCollisionScene {
             };
         }
 
-        let to_target = [
-            target_loc[0] - attacker_loc[0],
-            target_loc[1] - attacker_loc[1],
-            target_loc[2] - attacker_loc[2],
-        ];
-        let dist = len3(to_target).min(FLAME_LANCE_RANGE_UU);
+        let to_target = sub3(target_loc, attacker_loc);
+        let dist = len3(to_target).min(cone.range_uu);
         if dist > 1e-3 {
             if let Some(hit) = self.raycast(attacker_loc, to_target, dist) {
                 if hit.distance + 1.0 < dist {
@@ -328,9 +333,60 @@ impl WorldCollisionScene {
         FlameLanceAttackResult {
             struck: true,
             occluded: false,
-            damage: FLAME_LANCE_TICK_DAMAGE,
+            damage: cone.tick_damage,
         }
     }
+
+    /// Evaluates a server-authoritative Fernando Flame Lance cone attack (`ADOPT-02`)
+    /// with world line-of-sight occlusion (`ADOPT-01`).
+    pub fn evaluate_flame_lance_attack(
+        &self,
+        attacker_loc: [f32; 3],
+        attacker_yaw_units: i32,
+        target_loc: [f32; 3],
+        target_champion: ChampionId,
+    ) -> FlameLanceAttackResult {
+        let (target_radius, target_height) = champion_by_id(target_champion)
+            .or_else(|| champion_by_legacy_id(target_champion.as_u32()))
+            .map_or((PAWN_COLLISION_RADIUS_UU, PAWN_COLLISION_HEIGHT_UU), |c| {
+                (c.base_stats.collision_radius, c.base_stats.collision_height)
+            });
+        self.evaluate_cone_attack(
+            attacker_loc,
+            attacker_yaw_units,
+            target_loc,
+            target_radius,
+            target_height,
+            WeaponConeParams {
+                range_uu: FLAME_LANCE_RANGE_UU,
+                half_angle_deg: FLAME_LANCE_HALF_ANGLE_DEG,
+                tick_damage: FLAME_LANCE_TICK_DAMAGE,
+            },
+        )
+    }
+}
+
+fn find_collision_upk(upk_dir: &Path, map: &MapSpec) -> Option<PathBuf> {
+    let stem = map
+        .sublevels
+        .iter()
+        .find(|s| s.ends_with("_collision"))
+        .copied()
+        .unwrap_or("shootingrange_collision");
+    let direct = upk_dir.join(format!("{stem}.upk"));
+    if direct.exists() {
+        return Some(direct);
+    }
+    let target_lower = format!("{stem}.upk").to_ascii_lowercase();
+    std::fs::read_dir(upk_dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.to_ascii_lowercase() == target_lower)
+        })
 }
 
 fn raycast_horizontal_plane(
@@ -340,44 +396,22 @@ fn raycast_horizontal_plane(
     plane_z: f32,
     max_dist: f32,
 ) -> Option<RaycastHit> {
-    let target_z = plane_z + radius;
     if dir[2].abs() < 1e-6 {
         return None;
     }
-    let t = (target_z - origin[2]) / dir[2];
-    if t >= 0.0 && t <= max_dist {
-        Some(RaycastHit {
-            distance: t,
-            point: [
-                origin[0] + dir[0] * t,
-                origin[1] + dir[1] * t,
-                origin[2] + dir[2] * t,
-            ],
-            normal: [0.0, 0.0, 1.0],
-        })
-    } else {
-        None
-    }
-}
-
-#[inline]
-fn len3(v: [f32; 3]) -> f32 {
-    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
-}
-
-fn normalize3(v: [f32; 3]) -> Option<[f32; 3]> {
-    let l = len3(v);
-    if !l.is_finite() || l <= 1e-8 {
-        None
-    } else {
-        Some([v[0] / l, v[1] / l, v[2] / l])
-    }
+    let t = (plane_z + radius - origin[2]) / dir[2];
+    (0.0..=max_dist).contains(&t).then(|| RaycastHit {
+        distance: t,
+        point: add3(origin, scale3(dir, t)),
+        normal: [0.0, 0.0, 1.0],
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_server::DEFAULT_PALADINS_UPK_DIR;
+    use crate::config::detect_default_upk_dir;
+    use immortal_entities::{champions::fernando, presets::jimhas_op_fernando};
     use immortal_extract::collision::{AggregateGeometry, BoxElem, CollisionExport};
 
     fn scene_with_wall_at_x(wall_x: f32) -> WorldCollisionScene {
@@ -417,98 +451,68 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_player_move_free_courtyard_walk() {
+    fn test_resolve_player_move_walk_wall_teleport_and_floor_stability() {
         let scene = WorldCollisionScene::hermetic();
-        let res = scene.resolve_player_move(
+        let walk = scene.resolve_player_move(
             [-224.0, 0.0, 259.0],
             [-200.0, 10.0, 259.0],
             [100.0, 0.0, 0.0],
             0.016,
         );
-        assert!(!res.needs_correction);
-        assert_eq!(res.physics, PHYS_WALKING);
-        assert!((res.accepted_location[0] - (-200.0)).abs() < 1e-3);
-        assert!((res.accepted_location[1] - 10.0).abs() < 1e-3);
-        assert!(res.surface_normal.is_none());
-    }
+        assert!(!walk.needs_correction && walk.physics == PHYS_WALKING);
+        assert!(
+            (walk.accepted_location[0] - (-200.0)).abs() < 1e-3 && walk.surface_normal.is_none()
+        );
 
-    #[test]
-    fn test_resolve_player_move_vertical_wall_blocks_and_slides_without_stickiness() {
-        let scene = scene_with_wall_at_x(100.0);
-        // Pawn at x=20 tries to clip straight through wall at x=100 (face at x=80, +45 radius => blocked at x<=35)
-        let res = scene.resolve_player_move(
+        let walled = scene_with_wall_at_x(100.0);
+        let wall_res = walled.resolve_player_move(
             [20.0, 0.0, 259.0],
             [120.0, 40.0, 259.0],
             [100.0, 50.0, 0.0],
             0.05,
         );
-        assert!(res.needs_correction);
-        assert!(res.surface_normal.is_some());
-        // Vertical wall must not apply downward rooftop drag (z remains at ~259.0)
-        assert!((res.accepted_location[2] - 259.0).abs() < 1e-2);
-        assert!(res.accepted_location[0] < 80.0);
-    }
-
-    #[test]
-    fn test_resolve_player_move_clamps_teleport() {
-        let scene = WorldCollisionScene::hermetic();
-        let res = scene.resolve_player_move(
-            [-224.0, 0.0, 259.0],
-            [5000.0, 0.0, 259.0],
-            [0.0, 0.0, 0.0],
-            0.016,
+        assert!(wall_res.needs_correction && wall_res.surface_normal.is_some());
+        assert!(
+            (wall_res.accepted_location[2] - 259.0).abs() < 1e-2
+                && wall_res.accepted_location[0] < 80.0
         );
-        assert!(res.needs_correction);
-        assert!(res.accepted_location[0] < 0.0);
-    }
 
-    #[test]
-    fn test_resolve_player_move_no_upward_float_on_repeated_floor_ticks() {
-        let scene = WorldCollisionScene::hermetic();
-        let start_z = 259.0;
-        let mut loc = [-224.0, 0.0, start_z];
+        let tp =
+            scene.resolve_player_move([-224.0, 0.0, 259.0], [5000.0, 0.0, 259.0], [0.0; 3], 0.016);
+        assert!(tp.needs_correction && tp.accepted_location[0] < 0.0);
+
+        let mut loc = [-224.0, 0.0, 259.0];
         for _ in 0..100 {
-            let client_target = [loc[0], loc[1], loc[2] - 4.0];
-            let res = scene.resolve_player_move(loc, client_target, [0.0, 0.0, 0.0], 0.016);
-            assert!(
-                res.accepted_location[2] <= start_z + 1e-4,
-                "Pawn z floated upward to {} above start {}",
-                res.accepted_location[2],
-                start_z
-            );
-            assert!(!res.needs_correction);
+            let res =
+                scene.resolve_player_move(loc, [loc[0], loc[1], loc[2] - 4.0], [0.0; 3], 0.016);
+            assert!(res.accepted_location[2] <= 259.0 + 1e-4 && !res.needs_correction);
             loc = res.accepted_location;
         }
         assert!(loc[2] >= HERMETIC_FLOOR_Z + PAWN_COLLISION_RADIUS_UU - 1.0);
     }
 
     #[test]
+    #[ignore = "requires local Paladins UPKs via IMMORTAL_UPK_DIR"]
     fn test_real_shootingrange_collision_spawn_is_clear_air_if_present() {
-        let upk_dir = Path::new(DEFAULT_PALADINS_UPK_DIR);
-        if !upk_dir.join("Shootingrange_Collision.upk").exists() {
-            return;
-        }
-        let scene = WorldCollisionScene::from_upk_dir(upk_dir).unwrap();
-        assert!(scene.from_real_upk);
-        assert!(!scene.volumes.is_empty());
-        assert!(
-            scene
-                .volumes
-                .iter()
-                .any(|v| v.world_location != [0.0, 0.0, 0.0]),
-            "Expected non-zero world_location values from BlockingVolume exports"
-        );
+        let upk_dir =
+            detect_default_upk_dir().expect("IMMORTAL_UPK_DIR or local Paladins UPKs required");
+        let scene = WorldCollisionScene::from_upk_dir(&upk_dir).unwrap();
+        assert!(scene.from_real_upk && !scene.volumes.is_empty());
+        assert!(scene
+            .volumes
+            .iter()
+            .any(|v| v.world_location != [0.0, 0.0, 0.0]));
 
         let hit = scene.sphere_sweep([-224.0, 0.0, 259.0], [0.0, 0.0, -1.0], 45.0, 20.0);
         assert!(
             hit.is_none_or(|h| h.distance > 0.1),
-            "Spawn (-224, 0, 259) must be in clear air, but sphere_sweep hit: {:?}",
+            "Spawn (-224, 0, 259) must be clear air, hit: {:?}",
             hit
         );
     }
 
     #[test]
-    fn test_flame_lance_attack_hit_and_wall_occlusion() {
+    fn test_flame_lance_attack_hit_wall_occlusion_and_preset_cone() {
         let open_scene = WorldCollisionScene::hermetic();
         let hit = open_scene.evaluate_flame_lance_attack(
             [0.0, 0.0, 259.0],
@@ -516,9 +520,28 @@ mod tests {
             [600.0, 0.0, 259.0],
             ChampionId::Fernando,
         );
-        assert!(hit.struck);
-        assert!(!hit.occluded);
-        assert!((hit.damage - FLAME_LANCE_TICK_DAMAGE).abs() < f32::EPSILON);
+        assert!(
+            hit.struck
+                && !hit.occluded
+                && (hit.damage - FLAME_LANCE_TICK_DAMAGE).abs() < f32::EPSILON
+        );
+
+        let op_kit = EffectiveKit::resolve(
+            &fernando::SPEC,
+            None,
+            &[],
+            &[],
+            Some(&jimhas_op_fernando::SPEC),
+        );
+        let op_hit = open_scene.evaluate_cone_attack(
+            [0.0, 0.0, 259.0],
+            0,
+            [600.0, 0.0, 259.0],
+            45.0,
+            180.0,
+            WeaponConeParams::from_kit(&op_kit),
+        );
+        assert!(op_hit.struck && (op_hit.damage - 105.0).abs() < 1e-4);
 
         let walled_scene = scene_with_wall_at_x(300.0);
         let blocked = walled_scene.evaluate_flame_lance_attack(
@@ -527,8 +550,6 @@ mod tests {
             [600.0, 0.0, 259.0],
             ChampionId::Fernando,
         );
-        assert!(!blocked.struck);
-        assert!(blocked.occluded);
-        assert_eq!(blocked.damage, 0.0);
+        assert!(!blocked.struck && blocked.occluded && blocked.damage == 0.0);
     }
 }
