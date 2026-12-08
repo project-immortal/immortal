@@ -6,6 +6,10 @@ authors.workspace = true
 repository.workspace = true
 license = "Apache-2.0 OR MIT"
 
+[[bin]]
+name = "immortal-upk"
+path = "src/bin/immortal_upk/main.rs"
+
 [dependencies]
 immortal-core = { path = "../immortal-core" }
 byteorder.workspace = true

@@ -446,7 +446,6 @@ mod tests {
         buf.write_u32::<LittleEndian>(4).unwrap();
         buf.write_u32::<LittleEndian>(0).unwrap();
         buf.write_i32::<LittleEndian>(42).unwrap();
-
         // 2. FloatProperty
         write_fname(&mut buf, 11);
         write_fname(&mut buf, 2);
@@ -522,7 +521,6 @@ mod tests {
         assert_eq!(hdr.net_index, 7);
         assert_eq!(consumed, buf.len());
         assert_eq!(tags.len(), 9);
-
         assert_eq!(tags[0].value, PropertyValue::Int(42));
         assert_eq!(tags[1].value, PropertyValue::Float(12.5));
         assert_eq!(tags[2].value, PropertyValue::Bool(true));

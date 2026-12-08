@@ -20,11 +20,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("🔥 PROJECT IMMORTAL: REAL UPK & COLLISION EXTRACTION SMOKE TEST");
     println!("============================================================");
 
-    let cooked_dir = Path::new(
-        "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole",
-    );
-    let output_dir = Path::new("/tmp/immortal_smoke_assets");
-    std::fs::create_dir_all(output_dir)?;
+    let Ok(cooked_env) = std::env::var("IMMORTAL_UPK_DIR") else {
+        eprintln!("IMMORTAL_UPK_DIR is not set; skipping local UPK smoke test.");
+        return Ok(());
+    };
+    let cooked_dir = Path::new(&cooked_env);
+    let output_dir = std::env::temp_dir().join("immortal_smoke_assets");
+    std::fs::create_dir_all(&output_dir)?;
 
     if !cooked_dir.exists() {
         eprintln!(

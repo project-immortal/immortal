@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 immortal-core = { path = "../immortal-core" }
+immortal-entities = { path = "../immortal-entities" }
 byteorder.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

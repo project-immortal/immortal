@@ -17,11 +17,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("🔥 PROJECT IMMORTAL: FLAME LANCE WEAPON PACKAGE INSPECTOR");
     println!("============================================================");
 
-    let cooked_dir = Path::new(
-        "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole",
-    );
-    let output_dir = Path::new("/tmp/immortal_weapon_assets");
-    std::fs::create_dir_all(output_dir)?;
+    let Ok(cooked_env) = std::env::var("IMMORTAL_UPK_DIR") else {
+        eprintln!("IMMORTAL_UPK_DIR is not set; skipping Flame Lance weapon inspector.");
+        return Ok(());
+    };
+    let cooked_dir = Path::new(&cooked_env);
+    let output_dir = std::env::temp_dir().join("immortal_weapon_assets");
+    std::fs::create_dir_all(&output_dir)?;
 
     let mapping = get_weapon_mapping(DEVICE_FERNANDO_FLAME_LANCE)
         .expect("Weapon mapping for Flame Lance must exist");

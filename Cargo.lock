@@ -103,6 +103,7 @@ dependencies = [
  "byteorder",
  "flate2",
  "immortal-core",
+ "immortal-entities",
  "serde",
  "serde_json",
  "thiserror",

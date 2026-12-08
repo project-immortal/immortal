@@ -21,6 +21,8 @@ pub mod netcache;
 pub mod package;
 pub mod property;
 pub mod summary;
+#[doc(hidden)]
+pub mod synthetic_upk;
 pub mod tfc;
 pub mod weapon;
 
