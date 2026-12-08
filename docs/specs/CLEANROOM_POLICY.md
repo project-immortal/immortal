@@ -26,7 +26,7 @@ Project Immortal adheres strictly to established legal precedents governing clea
 ### Invariant 2: Dirty Room vs. Clean Room Isolation
 1. **Dirty Room (Observation & Disassembly)**:
    - Dedicated solely to binary inspection, disassembler execution (Ghidra, REA), decompiler analysis, network packet sniffing (Wireshark, eBPF), and log inspection.
-   - All dirty-room artifacts live strictly in gitignored directories (`.rea/`, `dirty_room/`, `disassembly/`, `captures/`).
+   - All dirty-room artifacts live strictly in gitignored directories (`.dirtyroom/`, `.rea/`, `dirty_room/`, `disassembly/`, `captures/`).
    - The Dirty Room outputs only formal, typed markdown specifications and protocol schemas (`docs/specs/**`).
 2. **Clean Room (Specification & Implementation)**:
    - Authored strictly by engineers (or subagents) working from markdown specifications and protocol RFCs.
@@ -34,5 +34,6 @@ Project Immortal adheres strictly to established legal precedents governing clea
 
 ### Invariant 3: Typed Obligation Ledgers (`.agents/ledger/**`)
 - All cleanroom reconstructions derive from formal specifications backed by typed obligation ledgers linking claims to concrete verification criteria.
-- Retain immutable evidence records (`evidence_id`, subject, provider, digest) in `.agents/ledger/evidence_bundle.json`.
-- Formal manifest clearance (`.agents/ledger/manifest.json`) requires valid JSON schema with `"status": "verified"` and all obligations marked `"satisfied"`.
+- **Canonical REA 6.9.0 Typed Ledger (`.agents/ledger/obligation_ledger.json`)**: Primary verification artifact (`{evidence_bundle, reviewed_obligations, manifest}`) validated by `./agyis verify` (`rea build-reconstruction-obligation-ledger`) and `is_manifest_verified()`. Every reviewed obligation binds to immutable SHA-256 evidence records, uses only `"active"` or `"out-of-scope"` dispositions (never `"blocked"`), and maintains zero unresolved residual unknowns.
+- **Immutable Evidence Bundle (`.agents/ledger/evidence_bundle.json`)**: Retains canonical evidence records (`evidence_id`, `subject`, `provider`, `digest`, `source_path`) using portable BYOD paths (`<Paladins>/...`) or quarantined `.dirtyroom/` paths, never host-specific absolute paths.
+- **Summary Obligation & Manifest Ledgers (`.agents/ledger/obligations.json`, `.agents/ledger/manifest.json`)**: `obligations.json` tracks per-obligation verification status across the CI-enforced status enum (`satisfied`, `partial`, `in_progress`, `open`, `planned`, `archived`); `manifest.json` records `"status": "verified"`, `evidence_hash` matching the exact SHA-256 of `evidence_bundle.json`, and synced obligation status counts.

@@ -5,7 +5,7 @@
 **Status**: Authoritative Cleanroom Specification  
 **Governing Policies**: PSL-INV-007 (Universal Cleanroom Reverse Engineering), PSL-INV-011 (Architectural Fitness)  
 **Corporate Stewardship**: Purrfect Software Limited (PSL) under ICARO-42/b Ordinance  
-**Target Repository**: Project Immortal (`/home/kuasha/Dev/immortal`)  
+**Target Repository**: Project Immortal (`<repo-root>`)  
 **External Analyzed Sources (Quarantined in `.dirtyroom/external/`)**:
 - `LowRezStudio/Tempest` (commit `6ce49f1`, GPL-3.0 root, MIT sub-crates)
 - `LowRezStudio/docs` (commit `001ca20`, All Rights Reserved)

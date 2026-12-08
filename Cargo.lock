@@ -76,11 +76,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "immortal-entities"
+version = "0.1.0"
+dependencies = [
+ "immortal-core",
+ "serde",
+]
+
+[[package]]
 name = "immortal-extract"
 version = "0.1.0"
 dependencies = [
  "byteorder",
  "flate2",
+ "immortal-core",
  "minilzo",
  "serde",
  "serde_json",
@@ -93,6 +102,7 @@ version = "0.1.0"
 dependencies = [
  "byteorder",
  "flate2",
+ "immortal-core",
  "serde",
  "serde_json",
  "thiserror",
@@ -107,6 +117,7 @@ dependencies = [
  "anyhow",
  "byteorder",
  "immortal-core",
+ "immortal-entities",
  "immortal-extract",
  "immortal-net",
  "serde",

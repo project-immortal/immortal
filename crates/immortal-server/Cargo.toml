@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 immortal-core = { path = "../immortal-core" }
+immortal-entities = { path = "../immortal-entities" }
 immortal-extract = { path = "../immortal-extract" }
 immortal-net = { path = "../immortal-net" }
 tokio.workspace = true

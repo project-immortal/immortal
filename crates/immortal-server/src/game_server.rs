@@ -156,6 +156,19 @@ pub struct SessionConfig {
     /// `TgPlayerController` into `PlayerWalking` (`Hard(915)`). When `false`, stays in
     /// `CAP-04` `Spectating` (`Hard(920)`) mode.
     pub enable_playable_pawn: bool,
+    /// Optional balance preset slug from `immortal-entities` (e.g., `"retail-8-1"` or
+    /// `"jimhas-op-fernando"`). When `None`, defaults to retail `8.1.5839.0` (`"retail-8-1"`).
+    pub balance_preset: Option<String>,
+}
+
+impl SessionConfig {
+    /// Resolves the configured `BalancePresetSpec`, defaulting to retail `8.1` (`"retail-8-1"`).
+    pub fn resolved_preset(&self) -> &'static immortal_entities::BalancePresetSpec {
+        self.balance_preset
+            .as_deref()
+            .and_then(immortal_entities::preset_by_slug)
+            .unwrap_or(&immortal_entities::presets::retail_8_1::SPEC)
+    }
 }
 
 impl Default for SessionConfig {
@@ -165,6 +178,7 @@ impl Default for SessionConfig {
             challenge_override: None,
             enable_simulated_replication: false,
             enable_playable_pawn: true,
+            balance_preset: None,
         }
     }
 }
@@ -298,7 +312,8 @@ impl GameServer {
             };
 
             let mut buf = [0u8; 2048];
-            let mut combat_tick_interval = tokio::time::interval(std::time::Duration::from_millis(50));
+            let mut combat_tick_interval =
+                tokio::time::interval(std::time::Duration::from_millis(50));
             combat_tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
@@ -2379,15 +2394,9 @@ mod tests {
         match ControlMessage::decode(&ctrl_bunch.data).unwrap() {
             ControlMessage::MarshalPackage { chunk, .. } => {
                 // Verify 44B COMBAT_MESSAGE marshal payload contains device_id=10774, effect_id=15207, damage=40
-                assert!(chunk
-                    .windows(4)
-                    .any(|w| w == 10774u32.to_le_bytes()));
-                assert!(chunk
-                    .windows(4)
-                    .any(|w| w == 15207u32.to_le_bytes()));
-                assert!(chunk
-                    .windows(4)
-                    .any(|w| w == 40i32.to_le_bytes()));
+                assert!(chunk.windows(4).any(|w| w == 10774u32.to_le_bytes()));
+                assert!(chunk.windows(4).any(|w| w == 15207u32.to_le_bytes()));
+                assert!(chunk.windows(4).any(|w| w == 40i32.to_le_bytes()));
             }
             other => panic!("expected MarshalPackage, got {:?}", other),
         }
@@ -2398,5 +2407,29 @@ mod tests {
             .replication
             .take_pending_control_messages()
             .is_empty());
+    }
+
+    #[test]
+    fn test_session_config_resolved_preset() {
+        let default_cfg = SessionConfig::default();
+        let retail = default_cfg.resolved_preset();
+        assert_eq!(retail.slug, "retail-8-1");
+        assert_eq!(retail.kind, immortal_core::PresetKind::RetailBaseline);
+
+        let op_cfg = SessionConfig {
+            balance_preset: Some("jimhas-op-fernando".to_string()),
+            ..SessionConfig::default()
+        };
+        let op = op_cfg.resolved_preset();
+        assert_eq!(op.slug, "jimhas-op-fernando");
+        assert_eq!(op.kind, immortal_core::PresetKind::SandboxOverpowered);
+
+        let unknown_cfg = SessionConfig {
+            balance_preset: Some("nonexistent-preset".to_string()),
+            ..SessionConfig::default()
+        };
+        let fallback = unknown_cfg.resolved_preset();
+        assert_eq!(fallback.slug, "retail-8-1");
+        assert_eq!(fallback.kind, immortal_core::PresetKind::RetailBaseline);
     }
 }

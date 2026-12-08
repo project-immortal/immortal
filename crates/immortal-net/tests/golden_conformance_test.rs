@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0
 //! Hermetic Golden Pcap Conformance Test Suite (Vector 2).
 //! Replays and validates authentic server/client MCTS traffic frames
 //! extracted from `paladins_live_session.pcap` / `mcts_only.pcap`.

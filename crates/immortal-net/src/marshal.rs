@@ -25,13 +25,13 @@ pub const TOKEN_WEAPON_DEVICES: u16 = 102;
 pub const TOKEN_DECK_LOADOUTS: u16 = 105;
 pub const TOKEN_MATCH_TICKET: u16 = 500;
 
-// Champion and Device Constants
-pub const CHAMPION_CASSIE: u32 = 1024;
-pub const CHAMPION_VIKTOR: u32 = 1025;
-pub const CHAMPION_FERNANDO: u32 = 1026;
+// Legacy Pre-Capture Champion & Device Constants (aligned with immortal-core)
+pub const CHAMPION_CASSIE: u32 = immortal_core::ChampionId::LEGACY_CASSIE.as_u32();
+pub const CHAMPION_VIKTOR: u32 = immortal_core::ChampionId::LEGACY_VIKTOR.as_u32();
+pub const CHAMPION_FERNANDO: u32 = immortal_core::ChampionId::LEGACY_FERNANDO.as_u32();
 
-pub const DEVICE_FERNANDO_FLAME_LANCE: u32 = 10774;
-pub const DECK_FERNANDO_STARTER: u32 = 16379;
+pub const DEVICE_FERNANDO_FLAME_LANCE: u32 = immortal_core::DeviceId::FERNANDO_FLAME_LANCE.as_u32();
+pub const DECK_FERNANDO_STARTER: u32 = immortal_core::DeckId::FERNANDO_STARTER.as_u32();
 
 // Type Identifiers
 pub const TYPE_INTEGER: u8 = 0x05;

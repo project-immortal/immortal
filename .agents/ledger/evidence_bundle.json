@@ -4,21 +4,21 @@
     "subject": "Paladins 8.1.5839.0 ShippingPC-ChaosGame.exe",
     "provider": "host_sha256_ghidra",
     "digest": "0c51d381dfe9ecbc1f571ab36603478626375704f4e4e40482524a1adafd6f75",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/Binaries/Win64/ShippingPC-ChaosGame.exe"
+    "source_path": "<Paladins>/Binaries/Win64/ShippingPC-ChaosGame.exe"
   },
   {
     "evidence_id": "EV-BIN-002",
     "subject": "Paladins MctsInterface.dll",
     "provider": "host_sha256_ghidra",
     "digest": "90ce02b7b82012ffd564e426d9b4e84d189c998dc4e6018efb9ad7e506a79a33",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/Binaries/Win64/MctsInterface.dll"
+    "source_path": "<Paladins>/Binaries/Win64/MctsInterface.dll"
   },
   {
     "evidence_id": "EV-BIN-003",
     "subject": "Paladins vivoxsdk_x64.dll",
     "provider": "host_sha256_ghidra",
     "digest": "1c4ad378fb8cf26261adcd609c2092421af306336ea890f161517e72dd5b4341",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/Binaries/Win64/vivoxsdk_x64.dll"
+    "source_path": "<Paladins>/Binaries/Win64/vivoxsdk_x64.dll"
   },
   {
     "evidence_id": "EV-NET-003",
@@ -67,49 +67,56 @@
     "subject": "FERNANDO_ASSETS_SF.upk",
     "provider": "host_sha256_upk",
     "digest": "b88f00055a79301e3a3ff32a2a4e4eee04ae65d9af772f60386bcc50a8b7c688",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole/FERNANDO_ASSETS_SF.upk"
+    "source_path": "<Paladins>/ChaosGame/CookedPCConsole/FERNANDO_ASSETS_SF.upk"
   },
   {
     "evidence_id": "EV-UPK-002",
     "subject": "Shootingrange_P.upk",
     "provider": "host_sha256_upk",
     "digest": "63e57d993bbfd855ce2a8408e49a0317c7982d10b3e5fb56949bebb61d3646fd",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole/Shootingrange_P.upk"
+    "source_path": "<Paladins>/ChaosGame/CookedPCConsole/Shootingrange_P.upk"
   },
   {
     "evidence_id": "EV-UPK-003",
     "subject": "Shootingrange_Collision.upk",
     "provider": "host_sha256_upk",
     "digest": "0e48e35d3789b0e8b830d647b25290965fb5f8f70d2525a8b71c1c5875e4d993",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole/Shootingrange_Collision.upk"
+    "source_path": "<Paladins>/ChaosGame/CookedPCConsole/Shootingrange_Collision.upk"
   },
   {
     "evidence_id": "EV-UPK-004",
     "subject": "SG_JaguarFalls_Rework_P.upk",
     "provider": "host_sha256_upk",
     "digest": "86388bb2dd551ef35e8c25704f5db71ac46d18306317fa80b8a4f01daa8927f2",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole/SG_JaguarFalls_Rework_P.upk"
+    "source_path": "<Paladins>/ChaosGame/CookedPCConsole/SG_JaguarFalls_Rework_P.upk"
   },
   {
     "evidence_id": "EV-UPK-005",
     "subject": "SG_StoneKeep_P.upk",
     "provider": "host_sha256_upk",
     "digest": "8da88b0e6956b20de7f874fce3aab5373b36f3e8473f9dbbf6f66db630914376",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole/SG_StoneKeep_P.upk"
+    "source_path": "<Paladins>/ChaosGame/CookedPCConsole/SG_StoneKeep_P.upk"
   },
   {
     "evidence_id": "EV-UPK-006",
     "subject": "Engine.upk",
     "provider": "host_sha256_upk",
     "digest": "c8541aa0ab647d1952da0cbd0c7c36e236fcc1b6f12f48b6fc047bae19e91e48",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole/Engine.upk"
+    "source_path": "<Paladins>/ChaosGame/CookedPCConsole/Engine.upk"
   },
   {
     "evidence_id": "EV-UPK-007",
     "subject": "TgGame.upk",
     "provider": "host_sha256_upk",
     "digest": "dd1fa76a3583c64305a305f7d7177c441356463f31a2531bb25d1bf0921bdbf8",
-    "source_path": "/mnt/fast_data/games/SteamLibrary/steamapps/common/Paladins/ChaosGame/CookedPCConsole/TgGame.upk"
+    "source_path": "<Paladins>/ChaosGame/CookedPCConsole/TgGame.upk"
+  },
+  {
+    "evidence_id": "EV-ORACLE-001",
+    "subject": "Retail Oracle ?exudp=0 Loopback Probe Trace (oracle_probe_trace.json, docs/specs/UACTOR_CHANNEL_WIRE_SPEC.md)",
+    "provider": "retail_oracle_probe",
+    "digest": "d57c83353cf4fa531d8b546885b5726b9a9b2a0fc50170430ac28a93e404564e",
+    "source_path": "docs/specs/UACTOR_CHANNEL_WIRE_SPEC.md"
   },
   {
     "evidence_id": "EV-PCAP-004",
@@ -124,5 +131,26 @@
     "provider": "retail_client_log",
     "digest": "091bba3443afe7fa9bb2972dd3dad1f2f48d3c0753eb2f7c3252b85fa17877d6",
     "source_path": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange_Launch.log"
+  },
+  {
+    "evidence_id": "EV-PCAP-005",
+    "subject": "CAP-05 Retail Oracle Interactive Combat & Ability Capture (Flights 038-041; docs/reports/CAP05_INTERACTIVE_ORACLE_REPORT.md)",
+    "provider": "retail_oracle_pcapng",
+    "digest": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
+    "source_path": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+  },
+  {
+    "evidence_id": "EV-LOG-008",
+    "subject": "CAP-05 Retail Oracle Interactive Client Launch Log (docs/reports/CAP05_INTERACTIVE_ORACLE_REPORT.md)",
+    "provider": "retail_client_log",
+    "digest": "9cd5b23d5ce6a06966008f601ecdc81011746d7120306079e17abd5420072810",
+    "source_path": ".dirtyroom/pcaps/CAP-05_oracle_interactive_Launch.log"
+  },
+  {
+    "evidence_id": "EV-LOG-009",
+    "subject": "CAP-05 Retail Oracle Interactive Server Launch Log (docs/reports/CAP05_INTERACTIVE_ORACLE_REPORT.md)",
+    "provider": "retail_oracle_log",
+    "digest": "a19d6d60672b63c98827e6f49b9f2d81632ab5ecfbb3f73884638bb82627a098",
+    "source_path": ".dirtyroom/pcaps/CAP-05_oracle_interactive_Server_Launch.log"
   }
 ]

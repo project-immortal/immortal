@@ -190,7 +190,7 @@ pub fn create_mcts_login_response_frame(
 }
 
 /// Hi-Rez / Paladins mapGameId for Shooting Range map (`Shootingrange_P`)
-pub const MAP_GAME_ID_SHOOTING_RANGE: u32 = 1615;
+pub const MAP_GAME_ID_SHOOTING_RANGE: u32 = immortal_core::MapId::SHOOTING_RANGE.as_u32();
 
 /// Default map instance ID observed in live shooting range sessions
 pub const MAP_INSTANCE_ID_SHOOTING_RANGE: u32 = 1282927737;
@@ -797,12 +797,17 @@ pub const MCTS_TOKEN_PORTAL_SESSION_ID: u16 = 2287;
 /// When present in MATCH_STATUS, writes directly to `ActiveMatchLobby + 0x1d8` (offset 0xc0 of sub-object 0x118).
 pub const MCTS_TOKEN_STATUS_CODE: u16 = 1053;
 
-/// Authentic Bot Template ID for Fernando in live shooting range sessions (2285).
-/// Grounded in `live_paladins_launch.log:1095` and cleanroom disassembly of `ShippingPC-ChaosGame.exe: FUN_1414df220`.
-pub const BOT_ID_FERNANDO: u32 = 2285;
+/// Preserved Bot Template ID (`2285`) emitted in live shooting range MCTS gateway frames.
+///
+/// NOTE: `2285` collides with retail `VIKTOR_BOT_ID` (`TgPawn_Viktor = 2285`); canonical
+/// retail Fernando is `FERNANDO_BOT_ID = 2071` (`CAP-04` Frame 714). Retained verbatim here
+/// for existing wire-byte parity pending live Wave 2/3 flight testing against retail `2071`.
+pub const BOT_ID_FERNANDO: u32 = immortal_core::LEGACY_GATEWAY_FERNANDO_BOT_ID;
 
-/// Authentic Bot Template ID for Viktor in live shooting range sessions (2285).
-pub const BOT_ID_VIKTOR: u32 = 2285;
+/// Authentic Bot Template ID for Viktor in live shooting range sessions (`2285`).
+pub const BOT_ID_VIKTOR: u32 = immortal_core::VIKTOR_BOT_ID;
+
+pub use immortal_core::{FERNANDO_BOT_ID, LEGACY_GATEWAY_FERNANDO_BOT_ID, VIKTOR_BOT_ID};
 
 /// Builds an authentic live MCTS `QUEUE_STATUS` / `SERVER_STATUS` wire frame (0x2cdbafe1)
 /// containing Table 242 (`MFIELD_QUEUE_STATUS`).
@@ -2955,23 +2960,13 @@ mod tests {
         ];
 
         let enc35 = encode_combat_message_marshal(&CombatMessagePayload::hit(
-            -255,
-            3524,
-            174,
-            105,
-            35,
-            10774,
+            -255, 3524, 174, 105, 35, 10774,
         ));
         assert_eq!(enc35.len(), 59);
         assert_eq!(enc35.as_slice(), &CAP05_SEQ37_DMG35);
 
         let enc40 = encode_combat_message_marshal(&CombatMessagePayload::hit(
-            -271,
-            3639,
-            174,
-            105,
-            40,
-            10774,
+            -271, 3639, 174, 105, 40, 10774,
         ));
         assert_eq!(enc40.len(), 59);
         assert_eq!(enc40.as_slice(), &CAP05_SEQ38_DMG40);
@@ -2988,12 +2983,7 @@ mod tests {
     #[test]
     fn test_encode_combat_message_marshal_immortal_source_target_ids() {
         let enc = encode_combat_message_marshal(&CombatMessagePayload::hit(
-            120,
-            -340,
-            65,
-            64,
-            450,
-            11481,
+            120, -340, 65, 64, 450, 11481,
         ));
         assert_eq!(enc.len(), 59);
         let blob = &enc[15..];

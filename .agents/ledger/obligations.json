@@ -121,23 +121,23 @@
   {
     "id": "OBL-UDP-003",
     "subject": "dedicated_10byte_prefix_and_marshal_channel",
-    "claim": "Flight 037 Verified Live: post-NMT_Join NMT_UsesOpt/0x2D + NMT_Have + 0x2A handshake and 9 UActorChannel opens (ch=3, 4, 5, 45, 46, 57, 61, 80, 81) + 3 follow-up updates accepted by retail 8.1.5839.0 with 0 errors, rendering archway Fernando (ch=4) and playable PlayerWalking (Hard(915)) Fernando (ch=5) streaming 465 live ServerMove RPCs grounded at (-224, 0, 195); CAP-04 3,898/3,898 UDP 7000 packets decoded (0 errors).",
-    "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + EV-BIN-001 + EV-NET-003 + EV-NET-005 + EV-LOG-004 + EV-PCAP-004 + EV-LOG-007 + Flight 037 live client run (32de2e0)",
+    "claim": "Flights 037-041 Verified Live (7836d9c / b366725): post-NMT_Join NMT_UsesOpt/0x2D + NMT_Have + 0x2A handshake and Ch 0 0x27 NMT_MarshalPackage (12-row SEND_INVENTORY + 44B COMBAT_MESSAGE) accepted by retail 8.1.5839.0 with 0 errors; CAP-04 (3,898/3,898 UDP 7000 packets) and CAP-05 (14,122/14,131 packets, 114 CMarshal msgs, 0 leftover bytes) decoded.",
+    "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + CAP05_INTERACTIVE_ORACLE_REPORT.md + EV-BIN-001 + EV-NET-003 + EV-NET-005 + EV-LOG-004 + EV-ORACLE-001 + EV-PCAP-004 + EV-LOG-007 + EV-PCAP-005 + EV-LOG-008 + EV-LOG-009 + Flight 041 live run (7836d9c)",
     "status": "satisfied"
   },
   {
     "id": "OBL-UDP-004",
     "subject": "actor_channel_bitpacked_replication",
-    "claim": "Flight 037 Verified Live: bit-exact Rust FClassNetCache / UActorChannel codec (immortal-extract, immortal-net, immortal-server) opens ch=3, 4, 5, 45, 46, 57, 61, 80, 81 + 3 follow-ups with 0 errors on retail 8.1.5839.0, renders archway Fernando with full CAP-04 parity, possesses playable PlayerWalking (Hard(915)) Fernando (ServerAcknowledgePossession(DynamicChannel(5))), and executes live ServerMove / ClientAckGoodMove / ShortClientAdjustPosition wired to WorldCollisionScene (465 live ServerMoves grounded at (-224.0, 0.0, 195.0), 0 corrections).",
-    "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + EV-UPK-006 + EV-UPK-007 + EV-ORACLE-001 + EV-PCAP-004 + EV-LOG-007 + Flight 037 live client run (32de2e0)",
+    "claim": "Flights 037-041 Verified Live (7836d9c / b366725, 237/237 Rust workspace tests): bit-exact FClassNetCache / UActorChannel codec (immortal-extract, immortal-net, immortal-server) opens 9 core channels (ch=3, 4, 5, 45, 46, 57, 61, 80, 81) + 12 TgDevice channels (ch=48..56, 58..60) + RMB Shield deployables (Default__TgDeploy_ShieldFernando, Default__TgRepInfo_Deployable, TgEffectManager.r_ManagedEffectList[0]), 2-bit TG_REP_DEVICE_STATE (0x1401f00f0), unified damage/HP (Health(35) + r_CurrentPropValues[19]) + PROP_IDX_POWER_POOL (r_CurrentPropValues[2] synced with PRI r_nUltimateCharge), and live ServerMove/WorldCollisionScene with CAP-04 & CAP-05 parity.",
+    "evidence_criteria": "UACTOR_CHANNEL_WIRE_SPEC.md + CAP05_INTERACTIVE_ORACLE_REPORT.md + EV-UPK-006 + EV-UPK-007 + EV-ORACLE-001 + EV-PCAP-004 + EV-LOG-007 + EV-PCAP-005 + EV-LOG-008 + EV-LOG-009 + Flight 041 live run (7836d9c)",
     "status": "satisfied"
   },
   {
     "id": "OBL-PROP-001",
     "subject": "loadout_and_item_purchase_bunch_decoding",
-    "claim": "OPEN: ServerMove (Rep=65) is verified live in Flight 037 (465 RPCs), while ServerPurchaseItem (Rep=165), m_CardDeck, 1st-person weapon attachment (TgDevice), and interactive firing/ability combat RPCs await Flight 038 / CAP-05.",
-    "evidence_criteria": "EV-PCAP-004 + EV-UPK-007 + UACTOR_CHANNEL_WIRE_SPEC.md; awaits Flight 038 / CAP-05 interactive weapon, combat & item-shop capture",
-    "status": "open"
+    "claim": "In Progress (Flights 039-041 @ 7836d9c / b366725 Live-Verified; Shop/Deck Capture Pending): CAP-05 + Flights 039-041 live-verified all 12 TgDevice opens, deferred 0x27 SEND_INVENTORY (5 UIHudSkills icons), 44B COMBAT_MESSAGE, Flame Lance (35/tick + -2 ammo + delayed regen + 40 burn DoT), Fireball (450), Charge (200), RMB Shield (11059) deployables + ch=46 TgEffectManager, E Immortal (13008) + PROP_IDX_POWER_POOL, and full MCTS WASD/mouse/ESC (237/237 workspace tests); ServerPurchaseItem (Rep=165), m_CardDeck, and talent wire captures remain pending.",
+    "evidence_criteria": "EV-PCAP-005 + EV-LOG-008 + EV-LOG-009 + EV-PCAP-004 + EV-UPK-007 + CAP05_INTERACTIVE_ORACLE_REPORT.md + UACTOR_CHANNEL_WIRE_SPEC.md + Flight 041 (7836d9c); awaits unencrypted ?exudp=0 ServerPurchaseItem (Rep=165) & m_CardDeck capture",
+    "status": "in_progress"
   },
   {
     "id": "UNK-CRYPTO-001",

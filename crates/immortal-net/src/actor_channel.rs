@@ -1307,8 +1307,8 @@ mod tests {
     #[test]
     fn test_byte_enum_fixed_width_roundtrip() {
         let cases: &[(u32, u32, usize)] = &[
-            (10, 1, 4), // GameTimerState (N=10, v=1 -> 4 bits)
-            (4, 1, 2),  // MissionTimerState (N=4, v=1 -> 2 bits)
+            (10, 1, 4),  // GameTimerState (N=10, v=1 -> 4 bits)
+            (4, 1, 2),   // MissionTimerState (N=4, v=1 -> 2 bits)
             (50, 17, 6), // TG_EQUIP_POINT (N=50, v=17 -> 6 bits)
             (50, 23, 6),
             (50, 24, 6),

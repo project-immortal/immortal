@@ -411,8 +411,11 @@ async fn handle_connection(
                 } else {
                     7
                 };
-                let queue_def_frame =
-                    create_mcts_queue_definition_frame(434, MAP_GAME_ID_SHOOTING_RANGE, queue_state);
+                let queue_def_frame = create_mcts_queue_definition_frame(
+                    434,
+                    MAP_GAME_ID_SHOOTING_RANGE,
+                    queue_state,
+                );
                 write_tx
                     .send(queue_def_frame)
                     .await
@@ -475,7 +478,8 @@ async fn handle_connection(
 
                         tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
 
-                        let match_status_queued = create_mcts_match_status_frame(434, 0, 0, 0, 0, 2);
+                        let match_status_queued =
+                            create_mcts_match_status_frame(434, 0, 0, 0, 0, 2);
                         if tx.send(match_status_queued).await.is_err() {
                             return;
                         }
@@ -546,6 +550,8 @@ async fn handle_connection(
                             return;
                         }
 
+                        // NOTE: `BOT_ID_FERNANDO` (`LEGACY_GATEWAY_FERNANDO_BOT_ID = 2285`) collides with
+                        // retail `VIKTOR = 2285`; preserved pending live Wave 2/3 validation against retail `2071`.
                         let champion_roster_frame = create_mcts_champion_roster_frame(&[
                             1026,
                             1024,
@@ -786,6 +792,7 @@ async fn handle_connection(
                 .map_err(|e| NetError::Io(std::io::Error::other(e.to_string())))?;
 
             // Emit initial champion roster frame granting playable champions
+            // (preserving `BOT_ID_FERNANDO` / `LEGACY_GATEWAY_FERNANDO_BOT_ID = 2285` wire parity).
             let initial_champion_roster = create_mcts_champion_roster_frame(&[
                 1026,
                 1024,
@@ -1229,16 +1236,12 @@ mod tests {
             started_at.elapsed() < std::time::Duration::from_millis(250),
             "before 350ms timer cap"
         );
-        assert!(
-            received
-                .windows(4)
-                .any(|w| w == MCTS_FUNCTION_ID_QUERY_SERVERS.to_le_bytes())
-        );
-        assert!(
-            received
-                .windows(4)
-                .any(|w| w == BOT_ID_FERNANDO.to_le_bytes())
-        );
+        assert!(received
+            .windows(4)
+            .any(|w| w == MCTS_FUNCTION_ID_QUERY_SERVERS.to_le_bytes()));
+        assert!(received
+            .windows(4)
+            .any(|w| w == BOT_ID_FERNANDO.to_le_bytes()));
         assert_eq!(
             received
                 .windows(4)
@@ -1246,16 +1249,12 @@ mod tests {
                 .count(),
             1
         );
-        assert!(
-            !received
-                .windows(4)
-                .any(|w| w == MCTS_FUNCTION_ID_QUEUE_STATUS.to_le_bytes())
-        );
-        assert!(
-            !received
-                .windows(4)
-                .any(|w| w == 0x39d5_ce77u32.to_le_bytes())
-        );
+        assert!(!received
+            .windows(4)
+            .any(|w| w == MCTS_FUNCTION_ID_QUEUE_STATUS.to_le_bytes()));
+        assert!(!received
+            .windows(4)
+            .any(|w| w == 0x39d5_ce77u32.to_le_bytes()));
 
         drop(stream);
         handle.shutdown().await.unwrap();
@@ -1337,7 +1336,10 @@ mod tests {
             }
         })
         .await;
-        assert!(read_res.is_ok(), "timed out waiting for 9 launch+unlock frames");
+        assert!(
+            read_res.is_ok(),
+            "timed out waiting for 9 launch+unlock frames"
+        );
 
         assert!(
             !frames

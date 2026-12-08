@@ -115,7 +115,7 @@ When `sudo` / cgroup netfilter is unavailable:
 ```bash
 RUN_ID="RET-02_mode_logs"
 STAMP="$(date -u +%Y%m%d)"
-CAP_DIR="/mnt/fast_data/re_dirtyroom/paladins_8.1.5839.0/pcaps"
+CAP_DIR=".dirtyroom/pcaps"
 IFACE="$(ip route get 20.153.141.49 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
 
 BPF_FILTER='(

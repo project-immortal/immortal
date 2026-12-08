@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/immortal-core",
+    "crates/immortal-entities",
     "crates/immortal-extract",
     "crates/immortal-net",
     "crates/immortal-server",

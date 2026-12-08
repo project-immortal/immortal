@@ -26,10 +26,40 @@ use crate::combat::{
 use crate::world::WorldCollisionScene;
 use anyhow::{anyhow, Context, Result};
 use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
-use immortal_core::ChampionId;
+use immortal_core::{ChampionId, DeviceId};
+pub use immortal_core::{
+    Rotator, Vector3, DEFAULT_PLAYER_CREDITS, FERNANDO_VOICE_PREF_ID,
+    MINIMAL_SHOOTING_RANGE_PACKAGES, PHYS_WALKING, ROLE_AUTONOMOUS_PROXY, ROLE_SIMULATED_PROXY,
+    SHOOTING_RANGE_SUBLEVELS, STATE_NAME_PLAYER_WALKING, STATE_NAME_SPECTATING,
+    TG_GAME_TYPE_SHOOTING_RANGE,
+};
+pub use immortal_entities::champions::fernando::{
+    FERNANDO_BASE_HEALTH, FERNANDO_CURRENT_PROP_VALUES, FERNANDO_DEFAULT_GROUND_SPEED,
+    FERNANDO_EQUIP_DEVICES, FERNANDO_IMMORTAL_DURATION_SECS, FERNANDO_IMMORTAL_GROUND_SPEED,
+    FERNANDO_MOUNT_GROUND_SPEED,
+};
+use immortal_entities::champions::fernando::{
+    FERNANDO_PACING_TYPE, FERNANDO_PHYSICAL_TYPE, NET_INDEX_CLASS_TG_GAME_PALADINS,
+    NET_INDEX_CLASS_TG_HUD, NET_INDEX_DEFAULT_TG_DEPLOY_SHIELD_FERNANDO,
+    NET_INDEX_DEFAULT_TG_DEVICE, NET_INDEX_DEFAULT_TG_DEVICE_AUTO_HEALING2,
+    NET_INDEX_DEFAULT_TG_DEVICE_CHARGE_FERNANDO, NET_INDEX_DEFAULT_TG_DEVICE_EMOTE,
+    NET_INDEX_DEFAULT_TG_DEVICE_FERNANDO_IMMORTAL, NET_INDEX_DEFAULT_TG_DEVICE_FERNANDO_INHAND,
+    NET_INDEX_DEFAULT_TG_DEVICE_FIREBALL, NET_INDEX_DEFAULT_TG_DEVICE_MOUNT,
+    NET_INDEX_DEFAULT_TG_DEVICE_SHIELD_FERNANDO, NET_INDEX_DEFAULT_TG_DEVICE_SPRAY,
+    NET_INDEX_DEFAULT_TG_EFFECT_MANAGER, NET_INDEX_DEFAULT_TG_INVENTORY_MANAGER_PLAYER,
+    NET_INDEX_DEFAULT_TG_PAWN_FERNANDO, NET_INDEX_DEFAULT_TG_PLAYER_CONTROLLER,
+    NET_INDEX_DEFAULT_TG_REP_INFO_DEPLOYABLE, NET_INDEX_DEFAULT_TG_REP_INFO_GAME,
+    NET_INDEX_DEFAULT_TG_REP_INFO_PLAYER, NET_INDEX_DEFAULT_TG_REP_INFO_TASK_FORCE,
+    SHIELD_BARRIER_SPEC,
+};
+pub use immortal_entities::maps::shooting_range::{
+    is_in_shooting_range_item_shop, ARCHWAY_FERNANDO_PAWN_ID, ARCHWAY_FERNANDO_YAW,
+};
+use immortal_entities::maps::shooting_range::{
+    ARCHWAY_FERNANDO_SPAWN, CONTROLLER_SPAWN, PLAYER_SPAWN,
+};
 use immortal_extract::netcache::{
     NetCacheRegistry, NetFieldKind as ExtractNetFieldKind, PackageMapManifest, PropertyClass,
-    MINIMAL_SHOOTING_RANGE_PACKAGES,
 };
 use immortal_extract::package::read_tables_from_bytes;
 use immortal_extract::{PackageSummary, UpkPackage};
@@ -44,27 +74,30 @@ use immortal_net::{
 pub use immortal_net::{FBitReader, FBitWriter, FInBunch};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Read};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub const FERNANDO_CHAMPION_ID: u32 = 1026;
-pub const FERNANDO_PAWN_CLASS: &str = "TgPawn_Fernando";
+/// Legacy pre-capture MCTS Champion ID for Fernando (`1026`; retail profile ID is `2071`).
+pub const FERNANDO_CHAMPION_ID: u32 = ChampionId::LEGACY_FERNANDO.as_u32();
+pub const FERNANDO_PAWN_CLASS: &str = immortal_entities::champions::fernando::SPEC.pawn_class;
 pub const FERNANDO_SPAWN_X: f32 = 0.0;
 pub const FERNANDO_SPAWN_Y: f32 = 0.0;
 pub const FERNANDO_SPAWN_Z: f32 = 100.0;
-pub const FERNANDO_BASE_HEALTH: f32 = 4600.0;
-pub const DEVICE_FERNANDO_FLAME_LANCE: u32 = 10774;
+pub const DEVICE_FERNANDO_FLAME_LANCE: u32 = DeviceId::FERNANDO_FLAME_LANCE.as_u32();
 /// Order (friendly player team) per `G2_SERVER_PROTOCOL.md` (`Team=0`).
 pub const FERNANDO_DEFAULT_TEAM: u8 = 0;
 
-pub const EVIE_CHAMPION_ID: u32 = 1030;
-pub const EVIE_PAWN_CLASS: &str = "TgPawn_Evie";
+/// Legacy pre-capture MCTS Champion ID for Evie (`1030`; retail profile ID is `2094`).
+pub const EVIE_CHAMPION_ID: u32 = ChampionId::LEGACY_EVIE.as_u32();
+pub const EVIE_PAWN_CLASS: &str = immortal_entities::champions::evie::SPEC.pawn_class;
 pub const EVIE_BOT_CLASS: &str = "TgBot_Evie";
 pub const EVIE_SPAWN_X: f32 = 500.0;
 pub const EVIE_SPAWN_Y: f32 = 500.0;
 pub const EVIE_SPAWN_Z: f32 = 100.0;
-pub const EVIE_BASE_HEALTH: f32 = 1800.0;
+pub const EVIE_BASE_HEALTH: f32 = immortal_entities::champions::evie::SPEC
+    .base_stats
+    .max_health;
 /// Chaos (enemy bot team) per `G2_SERVER_PROTOCOL.md` (`Team=1`).
 pub const EVIE_DEFAULT_TEAM: u8 = 1;
 
@@ -121,92 +154,51 @@ pub const FERNANDO_MOUNT_DEVICE_SLOT: u8 = 23;
 pub const FERNANDO_SHIELD_DEVICE_SLOT: u8 = 16;
 pub const RDS_INACTIVE: u32 = 0;
 pub const RDS_FIRING: u32 = 1;
-pub const FLAME_LANCE_MAX_AMMO: i32 = 100;
-pub const FLAME_LANCE_BURN_DAMAGE: f32 = 40.0;
-pub const FLAME_LANCE_BURN_TICK_INTERVAL_SECS: f32 = 0.4;
-pub const FLAME_LANCE_BURN_DURATION_SECS: f32 = 1.6;
-pub const DEFAULT_REQUIRED_ULTIMATE_CHARGE: i32 = 100;
-pub const FERNANDO_DEFAULT_GROUND_SPEED: f32 = 350.0;
-pub const FERNANDO_IMMORTAL_GROUND_SPEED: f32 = 175.0;
-pub const FERNANDO_MOUNT_GROUND_SPEED: f32 = 595.0;
-pub const FERNANDO_IMMORTAL_DURATION_SECS: f32 = 4.0;
-pub const FERNANDO_SHIELD_DEPLOYABLE_ID: i32 = 704;
-pub const FERNANDO_SHIELD_PHYSICAL_TYPE: i32 = 10035;
-pub const FERNANDO_SHIELD_HEALTH: i32 = 4000;
-pub const FERNANDO_SHIELD_CACHED_MAX_HEALTH: i32 = 8000;
-pub const FERNANDO_SHIELD_OVERLAY_MASK: i32 = 48;
-pub const FERNANDO_SHIELD_LIFESPAN_SECS: f32 = 298.0;
+pub const FLAME_LANCE_MAX_AMMO: i32 = immortal_entities::champions::fernando::SPEC
+    .base_stats
+    .ammo_capacity;
+pub const FLAME_LANCE_BURN_DAMAGE: f32 =
+    immortal_entities::champions::fernando::FLAME_LANCE_SPEC.burn_damage_per_tick;
+pub const FLAME_LANCE_BURN_TICK_INTERVAL_SECS: f32 =
+    immortal_entities::champions::fernando::FLAME_LANCE_SPEC.burn_tick_interval_secs;
+pub const FLAME_LANCE_BURN_DURATION_SECS: f32 =
+    immortal_entities::champions::fernando::FLAME_LANCE_SPEC.burn_duration_secs;
+pub const DEFAULT_REQUIRED_ULTIMATE_CHARGE: i32 = immortal_entities::champions::fernando::SPEC
+    .base_stats
+    .required_ult_charge;
+pub const FERNANDO_SHIELD_DEPLOYABLE_ID: i32 = SHIELD_BARRIER_SPEC.deployable_id;
+pub const FERNANDO_SHIELD_PHYSICAL_TYPE: i32 = SHIELD_BARRIER_SPEC.physical_type;
+pub const FERNANDO_SHIELD_HEALTH: i32 = SHIELD_BARRIER_SPEC.max_health as i32;
+pub const FERNANDO_SHIELD_CACHED_MAX_HEALTH: i32 = SHIELD_BARRIER_SPEC.cached_max_health as i32;
+pub const FERNANDO_SHIELD_OVERLAY_MASK: i32 = SHIELD_BARRIER_SPEC.overlay_mask;
+pub const FERNANDO_SHIELD_LIFESPAN_SECS: f32 = SHIELD_BARRIER_SPEC.lifespan_secs;
 pub const DYNAMIC_CHANNEL_MIN: u32 = 90;
 pub const DYNAMIC_CHANNEL_MAX_EXCL: u32 = 900;
 pub const INITIAL_UNIQUE_DEPLOYABLE_ID: i32 = 188;
 
-pub const ROLE_SIMULATED_PROXY: u32 = 1;
-pub const ROLE_AUTONOMOUS_PROXY: u32 = 2;
-pub const PHYS_WALKING: u32 = 1;
-pub const TG_GAME_TYPE_SHOOTING_RANGE: u32 = 7;
 pub const DEFAULT_PLAYER_NAME: &str = "Player";
 pub const DEFAULT_PLAYER_ID: i32 = 256;
-pub const DEFAULT_PLAYER_CREDITS: i32 = 500;
-pub const DEFAULT_CONTROLLER_SPAWN_X: f32 = -224.0;
-pub const DEFAULT_CONTROLLER_SPAWN_Y: f32 = 0.0;
-pub const DEFAULT_CONTROLLER_SPAWN_Z: f32 = 203.0;
-pub const PLAYER_FERNANDO_SPAWN_X: f32 = -224.0;
-pub const PLAYER_FERNANDO_SPAWN_Y: f32 = 0.0;
-pub const PLAYER_FERNANDO_SPAWN_Z: f32 = 259.0;
+pub const DEFAULT_CONTROLLER_SPAWN_X: f32 = CONTROLLER_SPAWN.x;
+pub const DEFAULT_CONTROLLER_SPAWN_Y: f32 = CONTROLLER_SPAWN.y;
+pub const DEFAULT_CONTROLLER_SPAWN_Z: f32 = CONTROLLER_SPAWN.z;
+pub const PLAYER_FERNANDO_SPAWN_X: f32 = PLAYER_SPAWN.x;
+pub const PLAYER_FERNANDO_SPAWN_Y: f32 = PLAYER_SPAWN.y;
+pub const PLAYER_FERNANDO_SPAWN_Z: f32 = PLAYER_SPAWN.z;
 pub const PLAYER_FERNANDO_PAWN_ID: i32 = 65;
 
-/// Returns `true` when `loc` is inside the Shooting Range spawn-room / item-shop alcove
-/// around `(-224.0, 0.0, 195.0..259.0)`. In `CAP-05_oracle_interactive.pcapng` (`Ch 5` `f=3669`),
-/// `r_bIsInItemShop` flips `True -> False` once the pawn steps past `Y ~ 192`.
-pub fn is_in_shooting_range_item_shop(loc: [f32; 3]) -> bool {
-    (loc[0] - PLAYER_FERNANDO_SPAWN_X).abs() <= 224.0
-        && (loc[1] - PLAYER_FERNANDO_SPAWN_Y).abs() < 192.0
-        && loc[2] >= 100.0
-        && loc[2] <= 450.0
-}
-
 // Verified CAP-04 Shooting Range archway Fernando bot + game rules constants
-pub const ARCHWAY_FERNANDO_SPAWN_X: f32 = 1890.0;
-pub const ARCHWAY_FERNANDO_SPAWN_Y: f32 = 239.0;
-pub const ARCHWAY_FERNANDO_SPAWN_Z: f32 = 259.0;
-pub const ARCHWAY_FERNANDO_YAW: i32 = 64512;
-pub const ARCHWAY_FERNANDO_PAWN_ID: i32 = 64;
-pub const ARCHWAY_FERNANDO_PROFILE_ID: i32 = 2071;
-pub const ARCHWAY_FERNANDO_SKIN_ID: i32 = 12203;
-pub const ARCHWAY_FERNANDO_WEAPON_SKIN_ID: i32 = 13173;
-pub const ARCHWAY_FERNANDO_PHYSICAL_TYPE: i32 = 10034;
-pub const ARCHWAY_FERNANDO_PACING_TYPE: i32 = 10013;
+pub const ARCHWAY_FERNANDO_SPAWN_X: f32 = ARCHWAY_FERNANDO_SPAWN.x;
+pub const ARCHWAY_FERNANDO_SPAWN_Y: f32 = ARCHWAY_FERNANDO_SPAWN.y;
+pub const ARCHWAY_FERNANDO_SPAWN_Z: f32 = ARCHWAY_FERNANDO_SPAWN.z;
+pub const ARCHWAY_FERNANDO_PROFILE_ID: i32 = ChampionId::FERNANDO.as_u32() as i32;
+pub const ARCHWAY_FERNANDO_SKIN_ID: i32 = immortal_core::FERNANDO_DEFAULT_SKIN_ID;
+pub const ARCHWAY_FERNANDO_WEAPON_SKIN_ID: i32 = immortal_core::FERNANDO_DEFAULT_WEAPON_SKIN_ID;
+pub const ARCHWAY_FERNANDO_PHYSICAL_TYPE: i32 = FERNANDO_PHYSICAL_TYPE;
+pub const ARCHWAY_FERNANDO_PACING_TYPE: i32 = FERNANDO_PACING_TYPE;
 pub const ARCHWAY_FERNANDO_DEVICE_INSTANCE_ID: i32 = 69;
-pub const FERNANDO_VOICE_PREF_ID: i32 = 10813;
 /// `ATgPawn::GetPowerPool()` reads `r_CurrentPropValues[2]` (`Pawn + 0x818`);
 /// `ATgPawn::GetMaxPowerPool()` reads `r_CurrentPropValues[1]` (`100.0`).
 pub const PROP_IDX_POWER_POOL: u8 = 2;
-pub const FERNANDO_CURRENT_PROP_VALUES: &[(u8, f32)] = &[
-    (0, 2000.0),
-    (1, 100.0),
-    (2, 28.0),
-    (3, 1.5),
-    (8, 350.0),
-    (17, 4600.0),
-    (19, 4600.0),
-    (21, 100.0),
-    (22, 100.0),
-    (23, 80.0),
-];
-pub const FERNANDO_EQUIP_DEVICES: &[(u8, i32, i32)] = &[
-    (1, 10774, 69),
-    (2, 13008, 65),
-    (3, 11481, 67),
-    (4, 10289, 66),
-    (7, 23516, 68),
-    (13, 12433, 70),
-    (15, 13029, 71),
-    (16, 11059, 72),
-    (17, 23535, 73),
-    (23, 11512, 76),
-    (24, 14319, 75),
-    (28, 29030, 77),
-];
 
 /// Archetype selector for the 12 Fernando `TgDevice` channels (`Flight 039` / `CAP-05`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -419,24 +411,8 @@ pub fn fernando_inventory_marshal_rows() -> Vec<immortal_net::InventoryMarshalRo
 pub const DEFAULT_START_TIME: i32 = 96;
 pub const DEFAULT_PLAYER_VIEW_DISTANCE: f32 = 7200.0;
 pub const CLIENT_BANDWIDTH_CAP: i32 = 25_000;
-/// Hardcoded UE3 `FName` index `0x393 = 915` (`"PlayerWalking"`).
-pub const STATE_NAME_PLAYER_WALKING: u32 = 915;
-/// Hardcoded UE3 `FName` index `0x398 = 920` (`"Spectating"`).
-pub const STATE_NAME_SPECTATING: u32 = 920;
 /// Cadence (~22.5 Hz) for `r_fServerTimeStamp` heartbeat updates on `ch=3`.
 pub const SERVER_TIMESTAMP_INTERVAL: Duration = Duration::from_millis(45);
-
-pub const SHOOTING_RANGE_SUBLEVELS: &[&str] = &[
-    "shootingrange_lighting",
-    "shootingrange_collision",
-    "shootingrange_vfx",
-    "shootingrange_sound",
-    "trm_courtyard_abc",
-    "trm_room_d",
-    "trm_room_e-room_g",
-    "trm_room_f-hallway",
-    "trm_sky",
-];
 
 // Verified TgGame.upk NetIndex values for Default__ archetypes and Class exports (offset by TgGame ObjectBase=43503)
 const HERMETIC_MINIMAL_NET_COUNTS: &[(&str, i32, u32)] = &[
@@ -450,27 +426,6 @@ const HERMETIC_MINIMAL_NET_COUNTS: &[(&str, i32, u32)] = &[
     ("TgGame", 66967, 0xE2AA_0009),
     ("Shootingrange_P", 1038, 0xA28A_0009),
 ];
-const NET_INDEX_DEFAULT_TG_PLAYER_CONTROLLER: i32 = 18_964;
-const NET_INDEX_DEFAULT_TG_PAWN_FERNANDO: i32 = 49_289;
-const NET_INDEX_DEFAULT_TG_REP_INFO_PLAYER: i32 = 54_728;
-const NET_INDEX_DEFAULT_TG_REP_INFO_GAME: i32 = 41_505;
-const NET_INDEX_DEFAULT_TG_REP_INFO_TASK_FORCE: i32 = 54_909;
-const NET_INDEX_DEFAULT_TG_EFFECT_MANAGER: i32 = 39_558;
-const NET_INDEX_DEFAULT_TG_INVENTORY_MANAGER_PLAYER: i32 = 46_006;
-const NET_INDEX_DEFAULT_TG_DEVICE: i32 = 10_820;
-const NET_INDEX_DEFAULT_TG_DEVICE_FERNANDO_INHAND: i32 = 26_696;
-const NET_INDEX_DEFAULT_TG_DEVICE_FERNANDO_IMMORTAL: i32 = 26_687;
-const NET_INDEX_DEFAULT_TG_DEVICE_FIREBALL: i32 = 26_698;
-const NET_INDEX_DEFAULT_TG_DEVICE_CHARGE_FERNANDO: i32 = 24_656;
-const NET_INDEX_DEFAULT_TG_DEVICE_EMOTE: i32 = 26_519;
-const NET_INDEX_DEFAULT_TG_DEVICE_AUTO_HEALING2: i32 = 23_153;
-const NET_INDEX_DEFAULT_TG_DEVICE_SHIELD_FERNANDO: i32 = 31_415;
-const NET_INDEX_DEFAULT_TG_DEVICE_SPRAY: i32 = 31_780;
-const NET_INDEX_DEFAULT_TG_DEVICE_MOUNT: i32 = 28_937;
-const NET_INDEX_DEFAULT_TG_DEPLOY_SHIELD_FERNANDO: i32 = 22_046;
-const NET_INDEX_DEFAULT_TG_REP_INFO_DEPLOYABLE: i32 = 54_174;
-const NET_INDEX_CLASS_TG_HUD: i32 = 45_835;
-const NET_INDEX_CLASS_TG_GAME_PALADINS: i32 = 42_511;
 
 /// Global `UPackageMapLevel` static object indices for Shooting Range actor archetypes and classes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2170,11 +2125,7 @@ fn hermetic_effect_manager_view() -> ClassNetCacheView {
         name: "EffectListEntry".to_string(),
         fields: vec![
             hermetic_struct_field("nEffectGroupID", NetPropertyType::Int, 1),
-            hermetic_struct_field(
-                "byNumStacks",
-                NetPropertyType::Byte { enum_count: None },
-                1,
-            ),
+            hermetic_struct_field("byNumStacks", NetPropertyType::Byte { enum_count: None }, 1),
             hermetic_struct_field("fInitTimeRemaining", NetPropertyType::Float, 1),
             hermetic_struct_field("nExtraInfo", NetPropertyType::Int, 1),
         ],
@@ -2701,7 +2652,13 @@ fn hermetic_deploy_shield_fernando_view() -> ClassNetCacheView {
                 NetPropertyType::Struct(NetStructKind::Rotator),
                 1,
             ),
-            hermetic_prop(26, "TgDeployable", "r_bTakeDamage", NetPropertyType::Bool, 1),
+            hermetic_prop(
+                26,
+                "TgDeployable",
+                "r_bTakeDamage",
+                NetPropertyType::Bool,
+                1,
+            ),
             hermetic_prop(
                 28,
                 "TgDeployable",
@@ -2901,82 +2858,6 @@ fn find_rpc_param<'a>(params: &'a [RpcParamValue], name: &str) -> Option<&'a Net
         .find(|p| p.name == name)
         .and_then(|p| p.values.as_ref())
         .and_then(|vals| vals.first())
-}
-
-/// 3D Spatial Vector for Unreal Engine 3 actor replication.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Vector3 {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
-
-impl Vector3 {
-    pub const fn new(x: f32, y: f32, z: f32) -> Self {
-        Self { x, y, z }
-    }
-
-    pub fn zero() -> Self {
-        Self::new(0.0, 0.0, 0.0)
-    }
-
-    pub fn distance_to(&self, other: &Self) -> f32 {
-        let dx = self.x - other.x;
-        let dy = self.y - other.y;
-        let dz = self.z - other.z;
-        (dx * dx + dy * dy + dz * dz).sqrt()
-    }
-
-    pub fn write_bytes<W: Write>(&self, w: &mut W) -> std::io::Result<()> {
-        w.write_f32::<LittleEndian>(self.x)?;
-        w.write_f32::<LittleEndian>(self.y)?;
-        w.write_f32::<LittleEndian>(self.z)?;
-        Ok(())
-    }
-
-    pub fn read_bytes<R: Read>(r: &mut R) -> std::io::Result<Self> {
-        let x = r.read_f32::<LittleEndian>()?;
-        let y = r.read_f32::<LittleEndian>()?;
-        let z = r.read_f32::<LittleEndian>()?;
-        Ok(Self { x, y, z })
-    }
-}
-
-/// Angular orientation in UE3 rotator units (65536 units = 360 degrees).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct Rotator {
-    pub pitch: i32,
-    pub yaw: i32,
-    pub roll: i32,
-}
-
-impl Rotator {
-    pub const fn new(pitch: i32, yaw: i32, roll: i32) -> Self {
-        Self { pitch, yaw, roll }
-    }
-
-    pub fn from_degrees(pitch_deg: f32, yaw_deg: f32, roll_deg: f32) -> Self {
-        let to_unit = |deg: f32| ((deg / 360.0) * 65536.0) as i32;
-        Self {
-            pitch: to_unit(pitch_deg),
-            yaw: to_unit(yaw_deg),
-            roll: to_unit(roll_deg),
-        }
-    }
-
-    pub fn write_bytes<W: Write>(&self, w: &mut W) -> std::io::Result<()> {
-        w.write_i32::<LittleEndian>(self.pitch)?;
-        w.write_i32::<LittleEndian>(self.yaw)?;
-        w.write_i32::<LittleEndian>(self.roll)?;
-        Ok(())
-    }
-
-    pub fn read_bytes<R: Read>(r: &mut R) -> std::io::Result<Self> {
-        let pitch = r.read_i32::<LittleEndian>()?;
-        let yaw = r.read_i32::<LittleEndian>()?;
-        let roll = r.read_i32::<LittleEndian>()?;
-        Ok(Self { pitch, yaw, roll })
-    }
 }
 
 /// PlayerController actor definition replicated across Channel 3.
@@ -4369,7 +4250,11 @@ impl ReplicationSession {
                     gri_cache,
                     "r_fMissionTime",
                     0,
-                    NetValue::Float(if self.playable_pawn_mode { 14400.0 } else { 90.0 }),
+                    NetValue::Float(if self.playable_pawn_mode {
+                        14400.0
+                    } else {
+                        90.0
+                    }),
                 )?,
                 prop_item(
                     gri_cache,
@@ -4381,7 +4266,11 @@ impl ReplicationSession {
                     gri_cache,
                     "r_fMissionRemainingTime",
                     0,
-                    NetValue::Float(if self.playable_pawn_mode { 14400.0 } else { 90.0 }),
+                    NetValue::Float(if self.playable_pawn_mode {
+                        14400.0
+                    } else {
+                        90.0
+                    }),
                 )?,
                 prop_item(gri_cache, "r_bEnableHeadshots", 0, NetValue::Bool(true))?,
                 prop_item(
@@ -5882,7 +5771,7 @@ impl ReplicationSession {
             // Fireball (11481)
             (11481, "ServerStartFire") => Ok(Vec::new()),
             (11481, "ServerProjectileFire") => Ok(vec![
-                self.encode_client_start_cooldown(ch_index, schemas, 7.0)?,
+                self.encode_client_start_cooldown(ch_index, schemas, 7.0)?
             ]),
             (11481, "ServerAckProjectileSpawn") => Ok(Vec::new()),
             (11481, "ServerQueueProjectileExplode") => {
@@ -5908,8 +5797,7 @@ impl ReplicationSession {
             }
             // Charge (10289)
             (10289, "ServerStartFire") => {
-                let mut replies =
-                    vec![self.encode_client_start_cooldown(ch_index, schemas, 10.0)?];
+                let mut replies = vec![self.encode_client_start_cooldown(ch_index, schemas, 10.0)?];
                 let sx = match find_rpc_param(params, "StartTraceX") {
                     Some(NetValue::Float(v)) => Some(*v),
                     _ => None,
@@ -5950,8 +5838,8 @@ impl ReplicationSession {
                                     self.pawn.location.z,
                                 ],
                             };
-                            let yaw_rad = (self.pawn.rotation.yaw as f32)
-                                * (std::f32::consts::TAU / 65536.0);
+                            let yaw_rad =
+                                (self.pawn.rotation.yaw as f32) * (std::f32::consts::TAU / 65536.0);
                             (origin, [yaw_rad.cos(), yaw_rad.sin(), 0.0], 1000.0)
                         }
                     }
@@ -5970,14 +5858,9 @@ impl ReplicationSession {
                     }
                 };
                 let target_hitbox = self.archway_target_hitbox();
-                let res =
-                    evaluate_charge_sweep(origin, dir, max_distance, 45.0, &[target_hitbox]);
+                let res = evaluate_charge_sweep(origin, dir, max_distance, 45.0, &[target_hitbox]);
                 if res.struck_target_index.is_some() && res.damage > 0.0 {
-                    replies.extend(self.apply_archway_combat_damage(
-                        schemas,
-                        res.damage,
-                        10289,
-                    )?);
+                    replies.extend(self.apply_archway_combat_damage(schemas, res.damage, 10289)?);
                 }
                 Ok(replies)
             }
@@ -6252,12 +6135,7 @@ impl ReplicationSession {
                         0,
                         NetValue::Object(ObjectRef::DynamicChannel(PRI_CHANNEL_INDEX)),
                     )?,
-                    prop_item(
-                        dri_cache,
-                        "r_ApproxLocation",
-                        0,
-                        NetValue::Vector(pawn_loc),
-                    )?,
+                    prop_item(dri_cache, "r_ApproxLocation", 0, NetValue::Vector(pawn_loc))?,
                     prop_item(
                         dri_cache,
                         "r_nDeployableOverlayDisplayMask",
@@ -6608,12 +6486,7 @@ impl ReplicationSession {
                 open_header: None,
                 items: vec![
                     prop_item(shield_cache, "bCollideActors", 0, NetValue::Bool(false))?,
-                    prop_item(
-                        shield_cache,
-                        "r_nReplicateDestroyIt",
-                        0,
-                        NetValue::Int(1),
-                    )?,
+                    prop_item(shield_cache, "r_nReplicateDestroyIt", 0, NetValue::Int(1))?,
                 ],
             },
         )?;
@@ -7111,7 +6984,8 @@ impl ReplicationPayload {
             } => {
                 data.push(REP_OP_SPAWN_ACTOR);
                 data.write_u32::<LittleEndian>(*actor_id).unwrap();
-                data.write_u32::<LittleEndian>(*champion_id as u32).unwrap();
+                data.write_u32::<LittleEndian>(champion_id.as_u32())
+                    .unwrap();
                 data.write_u32::<LittleEndian>(*weapon_device_id).unwrap();
                 data.push(*team);
                 let class_bytes = class_name.as_bytes();
@@ -7155,7 +7029,8 @@ impl ReplicationPayload {
                 data.write_u16::<LittleEndian>(p_bytes.len() as u16)
                     .unwrap();
                 data.extend_from_slice(p_bytes);
-                data.write_u32::<LittleEndian>(*champion_id as u32).unwrap();
+                data.write_u32::<LittleEndian>(champion_id.as_u32())
+                    .unwrap();
                 data.push(*team);
                 location.write_bytes(&mut data).unwrap();
                 data.write_f32::<LittleEndian>(*health).unwrap();
@@ -8036,10 +7911,7 @@ mod tests {
             89
         );
         assert!(matches!(
-            schemas
-                .pawn_fernando
-                .get(146)
-                .map(|f| &f.kind),
+            schemas.pawn_fernando.get(146).map(|f| &f.kind),
             Some(NetFieldKind::Property {
                 prop_type: NetPropertyType::Byte {
                     enum_count: Some(5)
@@ -8257,7 +8129,10 @@ mod tests {
                     items: vec![rpc_item(
                         &schemas.device_fernando_inhand,
                         "ServerAckProjectileSpawn",
-                        vec![rpc_param("ClientFireRequestId", Some(vec![NetValue::Int(11)]))],
+                        vec![rpc_param(
+                            "ClientFireRequestId",
+                            Some(vec![NetValue::Int(11)]),
+                        )],
                     )
                     .unwrap()],
                 },
@@ -8437,7 +8312,11 @@ mod tests {
                 rpc_param("ClientFireRequestId", Some(vec![NetValue::Int(77)])),
                 rpc_param(
                     "MovementClientLoc",
-                    Some(vec![NetValue::Vector([target_x - 200.0, target_y, target_z])]),
+                    Some(vec![NetValue::Vector([
+                        target_x - 200.0,
+                        target_y,
+                        target_z,
+                    ])]),
                 ),
                 rpc_param("StartTraceX", Some(vec![NetValue::Float(target_x - 200.0)])),
                 rpc_param("StartTraceY", Some(vec![NetValue::Float(target_y)])),
@@ -8453,7 +8332,11 @@ mod tests {
                 rpc_param("ClientFireRequestId", Some(vec![NetValue::Int(77)])),
                 rpc_param(
                     "MovementClientLoc",
-                    Some(vec![NetValue::Vector([target_x - 200.0, target_y, target_z])]),
+                    Some(vec![NetValue::Vector([
+                        target_x - 200.0,
+                        target_y,
+                        target_z,
+                    ])]),
                 ),
                 rpc_param("StartTraceX", Some(vec![NetValue::Float(target_x - 200.0)])),
                 rpc_param("StartTraceY", Some(vec![NetValue::Float(target_y)])),
@@ -8511,7 +8394,10 @@ mod tests {
                         vec![
                             rpc_param("nTransactionID", Some(vec![NetValue::Int(1)])),
                             rpc_param("nAmmoChanged", Some(vec![NetValue::Int(1)])),
-                            rpc_param("bInitiateNewTransactionForRegen", Some(vec![NetValue::Bool(true)])),
+                            rpc_param(
+                                "bInitiateNewTransactionForRegen",
+                                Some(vec![NetValue::Bool(true)]),
+                            ),
                         ],
                     )
                     .unwrap()],
@@ -8651,7 +8537,10 @@ mod tests {
         assert_eq!(session.flame_lance_ammo, 94);
         let stop_t2 = session.flame_lance_stop_time_secs.unwrap();
         // Partially advance regen accumulator (< 1 whole ammo) so accum > 0 while ammo stays 94
-        assert!(session.tick_combat(stop_t2 + 0.555, &schemas).unwrap().is_empty());
+        assert!(session
+            .tick_combat(stop_t2 + 0.555, &schemas)
+            .unwrap()
+            .is_empty());
         assert!(session.flame_lance_regen_accum > 0.0);
         assert!(session.flame_lance_stop_time_secs.is_some());
 
@@ -8712,7 +8601,11 @@ mod tests {
         let before_enum = expected_w.num_bits();
         expected_w.write_bits(&[0], 2).unwrap();
         let after_enum = expected_w.num_bits();
-        assert_eq!(after_enum - before_enum, 2, "RDS_INACTIVE must encode in exactly 2 bits");
+        assert_eq!(
+            after_enum - before_enum,
+            2,
+            "RDS_INACTIVE must encode in exactly 2 bits"
+        );
         expected_w.write_int(263, 264).unwrap();
         expected_w.write_i32(0);
         assert_eq!(bunch.num_bits, expected_w.num_bits());
@@ -9121,12 +9014,9 @@ mod tests {
         // 3c. OPEN fx_ch (92)
         assert_eq!(sh_open[2].header.ch_index, 92);
         assert!(sh_open[2].header.flags.b_open);
-        let dec_fx = ActorBunchCodec::decode_bunch(
-            &sh_open[2],
-            &schemas.effect_manager,
-            Some(spawn_layout),
-        )
-        .unwrap();
+        let dec_fx =
+            ActorBunchCodec::decode_bunch(&sh_open[2], &schemas.effect_manager, Some(spawn_layout))
+                .unwrap();
         assert!(dec_fx.items.iter().any(|it| matches!(
             it,
             ReplicatedItem::Property {
@@ -9306,7 +9196,8 @@ mod tests {
         )));
 
         // 4d. Reliable CLOSE bunches on 90, 91, 92 with wire round-trip verification
-        for (idx, (expected_ch, expected_seq)) in [(90, 4), (91, 2), (92, 2)].into_iter().enumerate()
+        for (idx, (expected_ch, expected_seq)) in
+            [(90, 4), (91, 2), (92, 2)].into_iter().enumerate()
         {
             let b = &sh_close[3 + idx];
             assert_eq!(b.header.ch_index, expected_ch);
@@ -9325,7 +9216,10 @@ mod tests {
         // Subsequent teardown RPCs (ServerStopFire / ServerForceStopFire / InterruptFiring) are idempotent no-ops
         for extra_rpc in ["ServerStopFire", "ServerForceStopFire", "InterruptFiring"] {
             let params = if extra_rpc == "InterruptFiring" {
-                vec![rpc_param("bServerFireFailed", Some(vec![NetValue::Bool(false)]))]
+                vec![rpc_param(
+                    "bServerFireFailed",
+                    Some(vec![NetValue::Bool(false)]),
+                )]
             } else {
                 vec![]
             };
@@ -9335,14 +9229,17 @@ mod tests {
                     &ActorBunch {
                         open_header: None,
                         items: vec![
-                            rpc_item(&schemas.device_fernando_inhand, extra_rpc, params).unwrap(),
+                            rpc_item(&schemas.device_fernando_inhand, extra_rpc, params).unwrap()
                         ],
                     },
                     schemas,
                     &world,
                 )
                 .unwrap();
-            assert!(noop.is_empty(), "{extra_rpc} must be idempotent when no shield active");
+            assert!(
+                noop.is_empty(),
+                "{extra_rpc} must be idempotent when no shield active"
+            );
         }
 
         // Re-activation allocates fresh channels (93, 94, 95) and unique_id = 189
@@ -9666,8 +9563,7 @@ mod tests {
                     .iter()
                     .find(|b| b.header.ch_index == 51)
                     .expect("ch=51 ServerStartFire must emit ClientStartCooldown");
-                let decoded_cd =
-                    ActorBunchCodec::decode_bunch(cd_bunch, ch_cache, None).unwrap();
+                let decoded_cd = ActorBunchCodec::decode_bunch(cd_bunch, ch_cache, None).unwrap();
                 assert!(decoded_cd.items.iter().any(|it| matches!(
                     it,
                     ReplicatedItem::Rpc { name, .. } if name == "ClientStartCooldown"
@@ -9718,7 +9614,12 @@ mod tests {
                 49,
                 &ActorBunch {
                     open_header: None,
-                    items: vec![rpc_item(&schemas.device_fernando_immortal, "ServerStartFire", vec![]).unwrap()],
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_immortal,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
                 },
                 schemas,
                 &world,
@@ -9751,7 +9652,12 @@ mod tests {
                 SHIELD_DEVICE_CHANNEL_INDEX,
                 &ActorBunch {
                     open_header: None,
-                    items: vec![rpc_item(&schemas.device_fernando_inhand, "ServerStartFire", vec![]).unwrap()],
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
                 },
                 schemas,
                 &world,
@@ -9759,17 +9665,20 @@ mod tests {
             .unwrap();
         assert!(session.active_shield_channels.is_some());
 
-        let mount_replies = session
-            .process_inbound_actor_bunch(
-                MOUNT_CHANNEL_INDEX,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
-                },
-                schemas,
-                &world,
-            )
-            .unwrap();
+        let mount_replies =
+            session
+                .process_inbound_actor_bunch(
+                    MOUNT_CHANNEL_INDEX,
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![
+                            rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()
+                        ],
+                    },
+                    schemas,
+                    &world,
+                )
+                .unwrap();
         assert!(session.active_shield_channels.is_none());
         assert!(session.is_mounted);
         // Shield teardown emits 7 bunches (ch55, ch5, ch90 destroy, 3 closes, ch46 clear), followed by ch58 ClientStartMount + ch5 mount props
@@ -9808,7 +9717,12 @@ mod tests {
                 FLAME_LANCE_CHANNEL_INDEX,
                 &ActorBunch {
                     open_header: None,
-                    items: vec![rpc_item(&schemas.device_fernando_inhand, "ServerStartFire", vec![]).unwrap()],
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
                 },
                 schemas,
                 &world,
@@ -9837,17 +9751,20 @@ mod tests {
         )));
 
         // 5. Re-mount then ServerStopFire on ch=58 dismounts cleanly
-        let _ = session
-            .process_inbound_actor_bunch(
-                MOUNT_CHANNEL_INDEX,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
-                },
-                schemas,
-                &world,
-            )
-            .unwrap();
+        let _ =
+            session
+                .process_inbound_actor_bunch(
+                    MOUNT_CHANNEL_INDEX,
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![
+                            rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()
+                        ],
+                    },
+                    schemas,
+                    &world,
+                )
+                .unwrap();
         assert!(session.is_mounted);
         let stop_mount = session
             .process_inbound_actor_bunch(
@@ -9866,17 +9783,20 @@ mod tests {
         // 6. Edge-case guards:
         // (a) Mounted -> charged ch=49 Immortal (dismounts GroundSpeed 350.0, then Immortal 175.0)
         // (d) Immortal active -> ch=58 Mount (rejected; stays unmounted at 175.0)
-        let _ = session
-            .process_inbound_actor_bunch(
-                MOUNT_CHANNEL_INDEX,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
-                },
-                schemas,
-                &world,
-            )
-            .unwrap();
+        let _ =
+            session
+                .process_inbound_actor_bunch(
+                    MOUNT_CHANNEL_INDEX,
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![
+                            rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()
+                        ],
+                    },
+                    schemas,
+                    &world,
+                )
+                .unwrap();
         assert!(session.is_mounted);
         assert_eq!(session.ultimate_charge, 100);
         let mounted_imm = session
@@ -9884,10 +9804,12 @@ mod tests {
                 49,
                 &ActorBunch {
                     open_header: None,
-                    items: vec![
-                        rpc_item(&schemas.device_fernando_immortal, "ServerStartFire", vec![])
-                            .unwrap(),
-                    ],
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_immortal,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
                 },
                 schemas,
                 &world,
@@ -9911,17 +9833,20 @@ mod tests {
                 if name == "GroundSpeed" && (*v - 175.0).abs() < 1e-3
         )));
 
-        let mount_during_imm = session
-            .process_inbound_actor_bunch(
-                MOUNT_CHANNEL_INDEX,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
-                },
-                schemas,
-                &world,
-            )
-            .unwrap();
+        let mount_during_imm =
+            session
+                .process_inbound_actor_bunch(
+                    MOUNT_CHANNEL_INDEX,
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![
+                            rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()
+                        ],
+                    },
+                    schemas,
+                    &world,
+                )
+                .unwrap();
         assert!(mount_during_imm.is_empty());
         assert!(!session.is_mounted);
         assert!(session.immortal_active);
@@ -9933,27 +9858,32 @@ mod tests {
         assert_eq!(session.ultimate_charge, 0);
 
         // (b) Mounted -> uncharged ch=49 (stays mounted)
-        let _ = session
-            .process_inbound_actor_bunch(
-                MOUNT_CHANNEL_INDEX,
-                &ActorBunch {
-                    open_header: None,
-                    items: vec![rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()],
-                },
-                schemas,
-                &world,
-            )
-            .unwrap();
+        let _ =
+            session
+                .process_inbound_actor_bunch(
+                    MOUNT_CHANNEL_INDEX,
+                    &ActorBunch {
+                        open_header: None,
+                        items: vec![
+                            rpc_item(&schemas.device_mount, "ServerStartFire", vec![]).unwrap()
+                        ],
+                    },
+                    schemas,
+                    &world,
+                )
+                .unwrap();
         assert!(session.is_mounted);
         let uncharged_imm = session
             .process_inbound_actor_bunch(
                 49,
                 &ActorBunch {
                     open_header: None,
-                    items: vec![
-                        rpc_item(&schemas.device_fernando_immortal, "ServerStartFire", vec![])
-                            .unwrap(),
-                    ],
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_immortal,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
                 },
                 schemas,
                 &world,
@@ -9968,10 +9898,12 @@ mod tests {
                 SHIELD_DEVICE_CHANNEL_INDEX,
                 &ActorBunch {
                     open_header: None,
-                    items: vec![
-                        rpc_item(&schemas.device_fernando_inhand, "ServerStartFire", vec![])
-                            .unwrap(),
-                    ],
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
                 },
                 schemas,
                 &world,
@@ -10094,12 +10026,9 @@ mod tests {
         }
         assert!(session.is_in_item_shop);
         assert_eq!(reentry_ch5_bunches.len(), 1);
-        let ch5_reentry = ActorBunchCodec::decode_bunch(
-            &reentry_ch5_bunches[0],
-            &schemas.pawn_fernando,
-            None,
-        )
-        .unwrap();
+        let ch5_reentry =
+            ActorBunchCodec::decode_bunch(&reentry_ch5_bunches[0], &schemas.pawn_fernando, None)
+                .unwrap();
         assert!(ch5_reentry.items.iter().any(|it| matches!(
             it,
             ReplicatedItem::Property { name, value: NetValue::Bool(true), .. }
@@ -10305,7 +10234,12 @@ mod tests {
                 SHIELD_DEVICE_CHANNEL_INDEX,
                 &ActorBunch {
                     open_header: None,
-                    items: vec![rpc_item(&schemas.device_fernando_inhand, "ServerStartFire", vec![]).unwrap()],
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStartFire",
+                        vec![],
+                    )
+                    .unwrap()],
                 },
                 schemas,
                 &world,
@@ -10319,8 +10253,8 @@ mod tests {
         assert_eq!(
             ch46_start.data,
             vec![
-                0x19, 0xc0, 0x42, 0x1f, 0x00, 0x20, 0x00, 0x00, 0x00, 0xf0, 0x17, 0x00, 0x60,
-                0x60, 0x04
+                0x19, 0xc0, 0x42, 0x1f, 0x00, 0x20, 0x00, 0x00, 0x00, 0xf0, 0x17, 0x00, 0x60, 0x60,
+                0x04
             ]
         );
         let dec_start =
@@ -10336,7 +10270,12 @@ mod tests {
                 SHIELD_DEVICE_CHANNEL_INDEX,
                 &ActorBunch {
                     open_header: None,
-                    items: vec![rpc_item(&schemas.device_fernando_inhand, "ServerStopFire", vec![]).unwrap()],
+                    items: vec![rpc_item(
+                        &schemas.device_fernando_inhand,
+                        "ServerStopFire",
+                        vec![],
+                    )
+                    .unwrap()],
                 },
                 schemas,
                 &world,
@@ -10350,8 +10289,8 @@ mod tests {
         assert_eq!(
             ch46_stop.data,
             vec![
-                0x19, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x60,
-                0x60, 0x04
+                0x19, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x60, 0x60,
+                0x04
             ]
         );
         let dec_stop =

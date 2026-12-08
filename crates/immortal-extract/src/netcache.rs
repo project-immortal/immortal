@@ -54,17 +54,7 @@ pub const MAX_ENUM_NAMES: usize = 65_536;
 pub const MAX_SCRIPT_STORAGE_SIZE: usize = 16 * 1024 * 1024;
 
 /// Core Paladins package load order for `UPackageMapLevel` Shooting Range manifests.
-pub const MINIMAL_SHOOTING_RANGE_PACKAGES: &[&str] = &[
-    "Core",
-    "Engine",
-    "GFxUI",
-    "GameFramework",
-    "PlatformCommon",
-    "Vivox",
-    "AkAudio",
-    "TgGame",
-    "Shootingrange_P",
-];
+pub use immortal_core::MINIMAL_SHOOTING_RANGE_PACKAGES;
 
 /// Supported UE3 `UProperty` subclass kinds in CookedPCConsole v893 packages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

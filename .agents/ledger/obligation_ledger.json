@@ -1,0 +1,2156 @@
+{
+  "evidence_bundle": {
+    "artifacts": [
+      {
+        "digest": {
+          "sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d"
+        },
+        "format": "file",
+        "architecture": null
+      },
+      {
+        "digest": {
+          "sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13"
+        },
+        "format": "file",
+        "architecture": null
+      },
+      {
+        "digest": {
+          "sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0"
+        },
+        "format": "file",
+        "architecture": null
+      }
+    ],
+    "providers": [
+      {
+        "id": "pcap",
+        "name": "Packet capture analysis",
+        "version": "TShark (Wireshark) 4.7.4."
+      }
+    ],
+    "environments": [],
+    "scenarios": [],
+    "captures": [],
+    "unknowns": [],
+    "records": [
+      {
+        "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+        "subject": {
+          "name": "CAP-00_shooting_range_20261119.pcapng",
+          "digest": {
+            "sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13"
+          },
+          "local_path": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng",
+          "format": "file",
+          "architecture": null
+        },
+        "provider": {
+          "id": "pcap",
+          "name": "Packet capture analysis",
+          "version": "TShark (Wireshark) 4.7.4."
+        },
+        "analysis_profile": null,
+        "predicate_type": "rea.analysis",
+        "operation": "inspect_pcap_capture",
+        "parameters": {
+          "path": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+        },
+        "raw_result": null,
+        "normalized_result": {
+          "client": {
+            "tshark_command": "/usr/bin/tshark",
+            "tshark_source": "path",
+            "tshark_version": "TShark (Wireshark) 4.7.4.",
+            "tshark_resolved_path": "/usr/bin/tshark",
+            "tshark_sha256": "7bd92937961f9b77d358ef802d8c3409ff2ea5ae211cac7661b69f7c41850ac6",
+            "tshark_identity_status": "verified",
+            "capinfos_command": "/usr/bin/capinfos",
+            "capinfos_source": "path",
+            "capinfos_version": "Capinfos (Wireshark) 4.7.4.",
+            "capinfos_resolved_path": "/usr/bin/capinfos",
+            "capinfos_sha256": "6f8ca52deb9ff96df74d38b9a37113e1712ac13098d54b841c09da78d7580a64",
+            "capinfos_identity_status": "verified"
+          },
+          "target": {
+            "path": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng",
+            "bytes": 4344716,
+            "sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13"
+          },
+          "file_type": "pcapng",
+          "encapsulation": "nflog",
+          "packet_count": 6010,
+          "capture_start": "2026-11-18T22:13:34.259920Z",
+          "capture_end": "2026-11-18T22:16:23.907418Z",
+          "capture_duration_seconds": 169.647498,
+          "snapshot_length": null,
+          "endpoints": [],
+          "endpoint_count": 0,
+          "dns_queries": [],
+          "dns_query_count": 0,
+          "tls_sni_values": [],
+          "tls_sni_count": 0,
+          "protocol_distribution": [],
+          "protocol_count": 0,
+          "http_request_uris": [],
+          "http_request_uri_count": 0,
+          "http_uri_redaction_count": 0,
+          "unattributed_dns_addresses": [],
+          "unattributed_dns_address_count": 0,
+          "unattributed_dns_packet_count": 0,
+          "coverage": "complete",
+          "diagnostics": {
+            "capinfos_stderr": "",
+            "tshark_stderr": ""
+          }
+        },
+        "confidence": "derived",
+        "authority": "historical-reference",
+        "environment": null,
+        "limitations": [
+          "Linux prlimit preserves stricter inherited ceilings: 1073741824 bytes of per-process address space, 67108864 bytes per file and 300 CPU seconds; core dumps are disabled. These are not aggregate machine quotas.",
+          "Both tools read one owned snapshot; target identity comes from its admitted source descriptor",
+          "DNS address attribution requires one wire-identified question in one complete DNS message; only matching answer owners or unambiguous answer-section CNAME chains are associated. Authority, additional, unrelated and ambiguous addresses are retained separately as unattributed; these packet-local relationships do not prove final resolution",
+          "Only bytes present in the saved capture are examined; encryption and capture truncation can hide higher-level fields",
+          "HTTP URI inventory examines decoded HTTP/1 and HTTP/2 request fields; HTTP/3 URI semantics are outside this profile"
+        ],
+        "relationship_coverage": null,
+        "locations": [],
+        "evidence_links": []
+      },
+      {
+        "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+        "subject": {
+          "name": "CAP-04_oracle_shootingrange.pcapng",
+          "digest": {
+            "sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0"
+          },
+          "local_path": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng",
+          "format": "file",
+          "architecture": null
+        },
+        "provider": {
+          "id": "pcap",
+          "name": "Packet capture analysis",
+          "version": "TShark (Wireshark) 4.7.4."
+        },
+        "analysis_profile": null,
+        "predicate_type": "rea.analysis",
+        "operation": "inspect_pcap_capture",
+        "parameters": {
+          "path": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+        },
+        "raw_result": null,
+        "normalized_result": {
+          "client": {
+            "tshark_command": "/usr/bin/tshark",
+            "tshark_source": "path",
+            "tshark_version": "TShark (Wireshark) 4.7.4.",
+            "tshark_resolved_path": "/usr/bin/tshark",
+            "tshark_sha256": "7bd92937961f9b77d358ef802d8c3409ff2ea5ae211cac7661b69f7c41850ac6",
+            "tshark_identity_status": "verified",
+            "capinfos_command": "/usr/bin/capinfos",
+            "capinfos_source": "path",
+            "capinfos_version": "Capinfos (Wireshark) 4.7.4.",
+            "capinfos_resolved_path": "/usr/bin/capinfos",
+            "capinfos_sha256": "6f8ca52deb9ff96df74d38b9a37113e1712ac13098d54b841c09da78d7580a64",
+            "capinfos_identity_status": "verified"
+          },
+          "target": {
+            "path": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng",
+            "bytes": 412476,
+            "sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0"
+          },
+          "file_type": "pcapng",
+          "encapsulation": "ether",
+          "packet_count": 3912,
+          "capture_start": "2026-11-24T15:32:50.999183484Z",
+          "capture_end": "2026-11-24T15:33:16.454131748Z",
+          "capture_duration_seconds": 25.454948264,
+          "snapshot_length": null,
+          "endpoints": [
+            {
+              "address": "127.0.0.1",
+              "port": null,
+              "packet_count": 3912
+            }
+          ],
+          "endpoint_count": 1,
+          "dns_queries": [],
+          "dns_query_count": 0,
+          "tls_sni_values": [],
+          "tls_sni_count": 0,
+          "protocol_distribution": [
+            {
+              "protocol": "eth:ethertype:ip:udp:data",
+              "packet_count": 3898
+            },
+            {
+              "protocol": "eth:ethertype:ip:udp:rx",
+              "packet_count": 13
+            },
+            {
+              "protocol": "eth:ethertype:ip:udp:rx:afs",
+              "packet_count": 1
+            }
+          ],
+          "protocol_count": 3,
+          "http_request_uris": [],
+          "http_request_uri_count": 0,
+          "http_uri_redaction_count": 0,
+          "unattributed_dns_addresses": [],
+          "unattributed_dns_address_count": 0,
+          "unattributed_dns_packet_count": 0,
+          "coverage": "complete",
+          "diagnostics": {
+            "capinfos_stderr": "",
+            "tshark_stderr": ""
+          }
+        },
+        "confidence": "derived",
+        "authority": "historical-reference",
+        "environment": null,
+        "limitations": [
+          "Linux prlimit preserves stricter inherited ceilings: 1073741824 bytes of per-process address space, 67108864 bytes per file and 300 CPU seconds; core dumps are disabled. These are not aggregate machine quotas.",
+          "Both tools read one owned snapshot; target identity comes from its admitted source descriptor",
+          "DNS address attribution requires one wire-identified question in one complete DNS message; only matching answer owners or unambiguous answer-section CNAME chains are associated. Authority, additional, unrelated and ambiguous addresses are retained separately as unattributed; these packet-local relationships do not prove final resolution",
+          "Only bytes present in the saved capture are examined; encryption and capture truncation can hide higher-level fields",
+          "HTTP URI inventory examines decoded HTTP/1 and HTTP/2 request fields; HTTP/3 URI semantics are outside this profile"
+        ],
+        "relationship_coverage": null,
+        "locations": [],
+        "evidence_links": []
+      },
+      {
+        "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+        "subject": {
+          "name": "CAP-05_oracle_interactive.pcapng",
+          "digest": {
+            "sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d"
+          },
+          "local_path": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng",
+          "format": "file",
+          "architecture": null
+        },
+        "provider": {
+          "id": "pcap",
+          "name": "Packet capture analysis",
+          "version": "TShark (Wireshark) 4.7.4."
+        },
+        "analysis_profile": null,
+        "predicate_type": "rea.analysis",
+        "operation": "inspect_pcap_capture",
+        "parameters": {
+          "path": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+        },
+        "raw_result": null,
+        "normalized_result": {
+          "client": {
+            "tshark_command": "/usr/bin/tshark",
+            "tshark_source": "path",
+            "tshark_version": "TShark (Wireshark) 4.7.4.",
+            "tshark_resolved_path": "/usr/bin/tshark",
+            "tshark_sha256": "7bd92937961f9b77d358ef802d8c3409ff2ea5ae211cac7661b69f7c41850ac6",
+            "tshark_identity_status": "verified",
+            "capinfos_command": "/usr/bin/capinfos",
+            "capinfos_source": "path",
+            "capinfos_version": "Capinfos (Wireshark) 4.7.4.",
+            "capinfos_resolved_path": "/usr/bin/capinfos",
+            "capinfos_sha256": "6f8ca52deb9ff96df74d38b9a37113e1712ac13098d54b841c09da78d7580a64",
+            "capinfos_identity_status": "verified"
+          },
+          "target": {
+            "path": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng",
+            "bytes": 1766564,
+            "sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d"
+          },
+          "file_type": "pcapng",
+          "encapsulation": "ether",
+          "packet_count": 14131,
+          "capture_start": "2026-12-06T19:28:39.107788406Z",
+          "capture_end": "2026-12-06T19:31:48.992912174Z",
+          "capture_duration_seconds": 189.885123768,
+          "snapshot_length": null,
+          "endpoints": [
+            {
+              "address": "127.0.0.1",
+              "port": null,
+              "packet_count": 14131
+            }
+          ],
+          "endpoint_count": 1,
+          "dns_queries": [],
+          "dns_query_count": 0,
+          "tls_sni_values": [],
+          "tls_sni_count": 0,
+          "protocol_distribution": [
+            {
+              "protocol": "eth:ethertype:ip:udp:data",
+              "packet_count": 13954
+            },
+            {
+              "protocol": "eth:ethertype:ip:udp:rx",
+              "packet_count": 161
+            },
+            {
+              "protocol": "eth:ethertype:ip:udp:rx:afs",
+              "packet_count": 16
+            }
+          ],
+          "protocol_count": 3,
+          "http_request_uris": [],
+          "http_request_uri_count": 0,
+          "http_uri_redaction_count": 0,
+          "unattributed_dns_addresses": [],
+          "unattributed_dns_address_count": 0,
+          "unattributed_dns_packet_count": 0,
+          "coverage": "complete",
+          "diagnostics": {
+            "capinfos_stderr": "",
+            "tshark_stderr": ""
+          }
+        },
+        "confidence": "derived",
+        "authority": "historical-reference",
+        "environment": null,
+        "limitations": [
+          "Linux prlimit preserves stricter inherited ceilings: 1073741824 bytes of per-process address space, 67108864 bytes per file and 300 CPU seconds; core dumps are disabled. These are not aggregate machine quotas.",
+          "Both tools read one owned snapshot; target identity comes from its admitted source descriptor",
+          "DNS address attribution requires one wire-identified question in one complete DNS message; only matching answer owners or unambiguous answer-section CNAME chains are associated. Authority, additional, unrelated and ambiguous addresses are retained separately as unattributed; these packet-local relationships do not prove final resolution",
+          "Only bytes present in the saved capture are examined; encryption and capture truncation can hide higher-level fields",
+          "HTTP URI inventory examines decoded HTTP/1 and HTTP/2 request fields; HTTP/3 URI semantics are outside this profile"
+        ],
+        "relationship_coverage": null,
+        "locations": [],
+        "evidence_links": []
+      }
+    ]
+  },
+  "reviewed_obligations": [
+    {
+      "obligation_id": "OBL-G1-001",
+      "obligation_version": 1,
+      "title": "UPK package header magic 0x9E2A83C1 and UE3 v893",
+      "application_layer": "packaging",
+      "family": "upk",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-extract/src/package.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-G1-002",
+      "obligation_version": 1,
+      "title": "LZO/Zlib chunked UPK package compression",
+      "application_layer": "packaging",
+      "family": "upk",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-extract/src/chunk.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-001",
+      "obligation_version": 1,
+      "title": "MCTS TCP 4-byte little-endian framing",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/framing.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-003",
+      "obligation_version": 1,
+      "title": "Two-step MCTS TCP 9000 handshake framing",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/gateway.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-006",
+      "obligation_version": 1,
+      "title": "MCTS QUEUE_STATUS (0x2cdbafe1) Table 242 lifecycle",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/mcts_handshake.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-007",
+      "obligation_version": 1,
+      "title": "MCTS QUERY_SERVERS (0xaf434825) queue catalog prime",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/mcts_handshake.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-008",
+      "obligation_version": 1,
+      "title": "MCTS ChangeMap (0x847de68b) RPC dispatch",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/mcts_handshake.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-009",
+      "obligation_version": 1,
+      "title": "Gazebo UTgMatchLobby QueueState 7/9 launch gate",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/gateway.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-010",
+      "obligation_version": 1,
+      "title": "MCTS MAP_INSTANCE_ASSIGNED (0x15c61937) Table 1583",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/mcts_handshake.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-011",
+      "obligation_version": 1,
+      "title": "MCTS post-login 0x07FE zero-length chunk framing",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": "9b3b78b0f3b813ac206bf49efc7d672092c9ae1238aa225cfe1ae681fcf4ee13",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/gateway.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MAP-001",
+      "obligation_version": 1,
+      "title": "Shootingrange_P mapGameId 1615 and spawn routing",
+      "application_layer": "application",
+      "family": "map-config",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/mcts_handshake.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-UDP-001",
+      "obligation_version": 1,
+      "title": "PComNetConn 6-byte outer UDP prefix stripping",
+      "application_layer": "protocol",
+      "family": "ue3-udp",
+      "target": {
+        "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/bunch.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-UDP-002",
+      "obligation_version": 1,
+      "title": "UE3 bit-packed FInBunch/Ue3Packet and 7-stage handshake",
+      "application_layer": "protocol",
+      "family": "ue3-udp",
+      "target": {
+        "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/bitstream.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-UDP-005",
+      "obligation_version": 1,
+      "title": "PComNetDriver MaxPacket 0x240 vs 0x1F0 (?exudp>=1)",
+      "application_layer": "protocol",
+      "family": "ue3-udp",
+      "target": {
+        "artifact_sha256": "ad989914f5efca7edd938f608cc7fcb07a497ce45ae4786196fca1a99756a9e0",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/bunch.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "protocol",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-UDP-003",
+      "obligation_version": 1,
+      "title": "Dedicated 10-byte prefix, NMT_Uses*/NMT_Have/0x2A and 0x27 Marshal",
+      "application_layer": "protocol",
+      "family": "ue3-udp",
+      "target": {
+        "artifact_sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/bunch.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "protocol",
+      "required_verifier_authority": "live-observation",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+      ]
+    },
+    {
+      "obligation_id": "OBL-UDP-004",
+      "obligation_version": 1,
+      "title": "Bit-packed UActorChannel & 12-device combat replication (Flight 041)",
+      "application_layer": "protocol",
+      "family": "ue3-udp",
+      "target": {
+        "artifact_sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-server/src/replication.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "live-observation",
+      "required_verifier_authority": "live-observation",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+      ]
+    },
+    {
+      "obligation_id": "OBL-COL-001",
+      "obligation_version": 1,
+      "title": "Cleanroom UPK ConvexHull SAT world collision extractor",
+      "application_layer": "application",
+      "family": "collision",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-extract/src/collision.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": true,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-COMBAT-001",
+      "obligation_version": 1,
+      "title": "Dual-stage cylinder + skeletal b_head hitbox and Fernando combat",
+      "application_layer": "application",
+      "family": "combat",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-server/src/combat.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+      ]
+    },
+    {
+      "obligation_id": "OBL-PHYS-001",
+      "obligation_version": 1,
+      "title": "m_bCanBaseOn cos(45 deg) steep-surface / heavy-wall physics",
+      "application_layer": "application",
+      "family": "physics",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-server/src/physics.rs"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-ORACLE-001",
+      "obligation_version": 1,
+      "title": "Headless Wine retail dedicated server oracle (?exudp=0)",
+      "application_layer": "runtime",
+      "family": "retail-oracle",
+      "target": {
+        "artifact_sha256": "6e10316658e2b14c27cada03d0a178dba2cb6738e7591060a1915294c05c115d",
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": ".agents/commands/oracle.py"
+      },
+      "required": true,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "runtime",
+      "required_fixture_authority": "live-observation",
+      "required_verifier_authority": "live-observation",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [],
+      "required_next_evidence": [],
+      "disposition": "active",
+      "review_evidence_ids": [
+        "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-002",
+      "obligation_version": 1,
+      "title": "Generic MCTS 32-bit FNV-1 dispatch engine (ADOPT-10/11)",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/marshal.rs"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-10/11 generic CMarshal 4-cache dispatch pending"
+      ],
+      "required_next_evidence": [
+        "Populate generic 1,084-fn FNV-1 dispatch table in marshal.rs"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-004",
+      "obligation_version": 1,
+      "title": "Generic CMarshal 4-cache integer batching engine (ADOPT-10)",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/marshal.rs"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-10 generic 4-cache batching pending"
+      ],
+      "required_next_evidence": [
+        "Implement generic 4-cache batching engine beyond OnLoginResponse"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-MCTS-005",
+      "obligation_version": 1,
+      "title": "Full 1,084-fn / 3,731-field typed MCTS token table (ADOPT-11)",
+      "application_layer": "protocol",
+      "family": "mcts-tcp",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-net/src/marshal.rs"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-11 full typed token enum pending"
+      ],
+      "required_next_evidence": [
+        "Generate complete 3,731-field typed enum beyond Table 312"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-PROP-001",
+      "obligation_version": 1,
+      "title": "Item shop ServerPurchaseItem (Rep=165), m_CardDeck & talent wire capture",
+      "application_layer": "protocol",
+      "family": "ue3-udp",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-server/src/replication.rs"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "Offline Shooting Range oracle had no MCTS deck/talent/shop purchase traffic"
+      ],
+      "required_next_evidence": [
+        "Capture unencrypted ?exudp=0 ServerPurchaseItem (Rep=165) & m_CardDeck trace"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+      ]
+    },
+    {
+      "obligation_id": "UNK-CRYPTO-001",
+      "obligation_version": 1,
+      "title": "Archived ?exudp=2 Salsa20 + AES-MAC cipher (superseded by ?exudp=0 Oracle)",
+      "application_layer": "protocol",
+      "family": "crypto-archived",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "docs/specs/UACTOR_CHANNEL_WIRE_SPEC.md"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "Ephemeral RFC 5114 2048-bit DH session keys unavailable offline"
+      ],
+      "required_next_evidence": [
+        "Mathematically bounded and archived; superseded by ?exudp=0 Retail Oracle"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+      ]
+    },
+    {
+      "obligation_id": "OBL-NAV-001",
+      "obligation_version": 1,
+      "title": "Havok AI 2016.1 TAG0 NavMesh parser and A* pathfinder (ADOPT-04)",
+      "application_layer": "application",
+      "family": "navigation",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-04 implementation scheduled in later milestone"
+      ],
+      "required_next_evidence": [
+        "Implement cleanroom TAG0 NavMesh parser and A* tests"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-AUDIO-001",
+      "obligation_version": 1,
+      "title": "Pure-Rust Wwise Vorbis decoder/encoder and SoundBank builder (ADOPT-05)",
+      "application_layer": "packaging",
+      "family": "audio",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-05 implementation scheduled in later milestone"
+      ],
+      "required_next_evidence": [
+        "Implement BKHD/AKPK SoundBank builder and Vorbis tests"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-HOOK-001",
+      "obligation_version": 1,
+      "title": "Package SHA-1 verification detour for research UPK loading (ADOPT-06)",
+      "application_layer": "native-abi",
+      "family": "research-tools",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-06 research hook deferred out of core server scope"
+      ],
+      "required_next_evidence": [
+        "Author cleanroom research hook crate"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-HOOK-002",
+      "obligation_version": 1,
+      "title": "Dynamic TAntiCheatArray TLS XOR key discovery (ADOPT-07)",
+      "application_layer": "native-abi",
+      "family": "research-tools",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-07 research hook deferred out of core server scope"
+      ],
+      "required_next_evidence": [
+        "Author cleanroom TLS XOR resolver"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-INJECT-001",
+      "obligation_version": 1,
+      "title": "Minimalist statically-linked Zig research injector (ADOPT-08)",
+      "application_layer": "packaging",
+      "family": "research-tools",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "docs/specs/TEMPEST_ADOPTION_LEDGER.md"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-08 injector deferred out of core server scope"
+      ],
+      "required_next_evidence": [
+        "Author tools/immortal-inject"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    },
+    {
+      "obligation_id": "OBL-UPK-002",
+      "obligation_version": 1,
+      "title": "Object-keyed differential UPK package patching (ADOPT-12)",
+      "application_layer": "packaging",
+      "family": "upk",
+      "target": {
+        "artifact_sha256": null,
+        "application_node_id": null,
+        "semantic_node_id": null,
+        "location": "crates/immortal-extract/src/lib.rs"
+      },
+      "required": false,
+      "required_case_kinds": [
+        "positive"
+      ],
+      "required_original_authority": "static",
+      "required_fixture_authority": "unit",
+      "required_verifier_authority": "unit",
+      "requires_parser_type": false,
+      "dependency_obligation_ids": [],
+      "residual_unknown_ids": [],
+      "unavailable_authority": [
+        "ADOPT-12 differential patching scheduled in later milestone"
+      ],
+      "required_next_evidence": [
+        "Implement .tdelta/.tobj differential patcher in immortal-extract"
+      ],
+      "disposition": "out-of-scope",
+      "review_evidence_ids": [
+        "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+      ]
+    }
+  ],
+  "manifest": {
+    "bindings": [
+      {
+        "obligation_id": "OBL-G1-001",
+        "owner": {
+          "module_path": "crates/immortal-extract/src/package.rs",
+          "symbol": "UpkPackage",
+          "owner_sha256": "0d604342c84e9c5b0b58fcc61812ef5f5374c00dd14b7e388d77075ae9ac1c78"
+        },
+        "parser_type": {
+          "parser": "UpkPackage::from_bytes",
+          "schema": "upk_v893_header",
+          "domain_type": "UpkPackage"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_g1_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_g1_001",
+          "claim_id": "OBL-G1-001",
+          "command": "cargo test -p immortal-extract",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-G1-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-G1-001"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-G1-002",
+        "owner": {
+          "module_path": "crates/immortal-extract/src/chunk.rs",
+          "symbol": "FCompressedChunk",
+          "owner_sha256": "23c15ad5e8b6a7b0f312e82e0abf0774da823c5756429294c17903e7a7ceb1ea"
+        },
+        "parser_type": {
+          "parser": "decompress_lzo",
+          "schema": "upk_compressed_chunk",
+          "domain_type": "FCompressedChunk"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_g1_002",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_g1_002",
+          "claim_id": "OBL-G1-002",
+          "command": "cargo test -p immortal-extract",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-G1-002"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-G1-002"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MCTS-001",
+        "owner": {
+          "module_path": "crates/immortal-net/src/framing.rs",
+          "symbol": "CPackFrame",
+          "owner_sha256": "760603d1499ac797109292c733fc031aab00adef322745644229bccfa2a35b6a"
+        },
+        "parser_type": {
+          "parser": "CPackFrame::decode",
+          "schema": "mcts_4b_frame",
+          "domain_type": "CPackFrame"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_001",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_001",
+          "claim_id": "OBL-MCTS-001",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-001"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MCTS-003",
+        "owner": {
+          "module_path": "crates/immortal-net/src/gateway.rs",
+          "symbol": "AuthGateway",
+          "owner_sha256": "133bdeaad456086287ce5d735f3b089f2e02a44ca10c683cae875cc811ce9178"
+        },
+        "parser_type": {
+          "parser": "AuthGateway::bind",
+          "schema": "mcts_two_step_handshake",
+          "domain_type": "AuthGateway"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_003",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_003",
+          "claim_id": "OBL-MCTS-003",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-003"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-003"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MCTS-006",
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "symbol": "create_mcts_queue_status_frame",
+          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+        },
+        "parser_type": {
+          "parser": "create_mcts_queue_status_frame",
+          "schema": "mcts_table_242",
+          "domain_type": "Vec<u8>"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_006",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_006",
+          "claim_id": "OBL-MCTS-006",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-006"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-006"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MCTS-007",
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "symbol": "create_mcts_queue_definition_frame",
+          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+        },
+        "parser_type": {
+          "parser": "create_mcts_queue_definition_frame",
+          "schema": "mcts_query_servers_catalog",
+          "domain_type": "Vec<u8>"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_007",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_007",
+          "claim_id": "OBL-MCTS-007",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-007"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-007"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MCTS-008",
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "symbol": "create_mcts_change_map_frame",
+          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+        },
+        "parser_type": {
+          "parser": "create_mcts_change_map_frame",
+          "schema": "mcts_change_map_rpc",
+          "domain_type": "Vec<u8>"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_008",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_008",
+          "claim_id": "OBL-MCTS-008",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-008"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-008"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MCTS-009",
+        "owner": {
+          "module_path": "crates/immortal-net/src/gateway.rs",
+          "symbol": "AuthGatewayConfig",
+          "owner_sha256": "133bdeaad456086287ce5d735f3b089f2e02a44ca10c683cae875cc811ce9178"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_009",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_009",
+          "claim_id": "OBL-MCTS-009",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-009"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-009"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MCTS-010",
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "symbol": "create_mcts_match_composition_frame",
+          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+        },
+        "parser_type": {
+          "parser": "create_mcts_match_composition_frame",
+          "schema": "mcts_table_1583",
+          "domain_type": "Vec<u8>"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_010",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_010",
+          "claim_id": "OBL-MCTS-010",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-010"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-010"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MCTS-011",
+        "owner": {
+          "module_path": "crates/immortal-net/src/gateway.rs",
+          "symbol": "AuthGatewayHandle",
+          "owner_sha256": "133bdeaad456086287ce5d735f3b089f2e02a44ca10c683cae875cc811ce9178"
+        },
+        "parser_type": {
+          "parser": "CPackFrame::decode",
+          "schema": "mcts_0x07fe_chunk",
+          "domain_type": "CPackFrame"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_mcts_011",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_mcts_011",
+          "claim_id": "OBL-MCTS-011",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MCTS-011"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MCTS-011"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-MAP-001",
+        "owner": {
+          "module_path": "crates/immortal-net/src/mcts_handshake.rs",
+          "symbol": "MAP_GAME_ID_SHOOTING_RANGE",
+          "owner_sha256": "0da93ee8aed63dab04954507980a5b7651bf000bc12441e1e31e9bdb72172cc4"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+            "location": ".dirtyroom/pcaps/CAP-00_shooting_range_20261119.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_map_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_map_001",
+          "claim_id": "OBL-MAP-001",
+          "command": "cargo test -p immortal-net",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_05ec6c4ffa40384eb4b12236ca09ce9aeb726b92dc1a3a4bb1a8b79b51c70eb9",
+          "enumerated_obligation_ids": [
+            "OBL-MAP-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-MAP-001"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-UDP-001",
+        "owner": {
+          "module_path": "crates/immortal-net/src/bunch.rs",
+          "symbol": "PcomPrefix",
+          "owner_sha256": "f8e0357326fbb2cf67eb8c130b2d7fa2b45005b9c5bc1fb50368beeb2ae16670"
+        },
+        "parser_type": {
+          "parser": "PcomPrefix::decode",
+          "schema": "pcom_6b_prefix",
+          "domain_type": "PcomPrefix"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_001",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_001",
+          "claim_id": "OBL-UDP-001",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-001"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-UDP-002",
+        "owner": {
+          "module_path": "crates/immortal-net/src/bitstream.rs",
+          "symbol": "BitReader",
+          "owner_sha256": "19806f25c67ba79779ce6836ef4f93086e5929be445b54a3f167e3ca7954e488"
+        },
+        "parser_type": {
+          "parser": "BitReader::read_bits",
+          "schema": "ue3_v893_bitstream",
+          "domain_type": "BitReader"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_002",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_002",
+          "claim_id": "OBL-UDP-002",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-002"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-002"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-UDP-005",
+        "owner": {
+          "module_path": "crates/immortal-net/src/bunch.rs",
+          "symbol": "Ue3Packet::decode_with_max_bits",
+          "owner_sha256": "f8e0357326fbb2cf67eb8c130b2d7fa2b45005b9c5bc1fb50368beeb2ae16670"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_005",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_005",
+          "claim_id": "OBL-UDP-005",
+          "command": "cargo test -p immortal-net",
+          "authority": "protocol",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-005"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-005"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-UDP-003",
+        "owner": {
+          "module_path": "crates/immortal-net/src/bunch.rs",
+          "symbol": "DedicatedControlFrame",
+          "owner_sha256": "f8e0357326fbb2cf67eb8c130b2d7fa2b45005b9c5bc1fb50368beeb2ae16670"
+        },
+        "parser_type": {
+          "parser": "Ue3Packet::decode_with_max_bits",
+          "schema": "ue3_v893_control_marshal",
+          "domain_type": "Ue3Packet"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+            "location": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_003",
+            "case_kind": "positive",
+            "authority": "protocol",
+            "evidence_ids": [
+              "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_003",
+          "claim_id": "OBL-UDP-003",
+          "command": "cargo test --workspace",
+          "authority": "live-observation",
+          "status": "pass",
+          "result_evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-003"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-003"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-UDP-004",
+        "owner": {
+          "module_path": "crates/immortal-server/src/replication.rs",
+          "symbol": "ActorReplicationSchemas",
+          "owner_sha256": "6fa4b898076f2a7e2e25646b09e4619dd28d79779ccc074ae4832bcf7586d51d"
+        },
+        "parser_type": {
+          "parser": "ActorReplicationSchemas::build",
+          "schema": "ue3_v893_actor_channel",
+          "domain_type": "ActorReplicationSchemas"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+            "location": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_udp_004",
+            "case_kind": "positive",
+            "authority": "live-observation",
+            "evidence_ids": [
+              "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_udp_004",
+          "claim_id": "OBL-UDP-004",
+          "command": "cargo test --workspace",
+          "authority": "live-observation",
+          "status": "pass",
+          "result_evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+          "enumerated_obligation_ids": [
+            "OBL-UDP-004"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-UDP-004"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-COL-001",
+        "owner": {
+          "module_path": "crates/immortal-extract/src/collision.rs",
+          "symbol": "extract_world_collision",
+          "owner_sha256": "b2d5cdd7cc558efa89011006705479cc8514961a5507ae9e6b510c80c9fda98f"
+        },
+        "parser_type": {
+          "parser": "extract_world_collision",
+          "schema": "upk_sat_convex_hull",
+          "domain_type": "WorldCollisionExport"
+        },
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_col_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_col_001",
+          "claim_id": "OBL-COL-001",
+          "command": "cargo test -p immortal-extract",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-COL-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-COL-001"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-COMBAT-001",
+        "owner": {
+          "module_path": "crates/immortal-server/src/combat.rs",
+          "symbol": "TargetHitbox",
+          "owner_sha256": "cc6fab1bd6312011d5592a506e6973db70910ee719f647156acbb130e0bf52c8"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+            "location": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_combat_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_combat_001",
+          "claim_id": "OBL-COMBAT-001",
+          "command": "cargo test -p immortal-server",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+          "enumerated_obligation_ids": [
+            "OBL-COMBAT-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-COMBAT-001"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-PHYS-001",
+        "owner": {
+          "module_path": "crates/immortal-server/src/physics.rs",
+          "symbol": "evaluate_surface_interaction",
+          "owner_sha256": "3505839a184da26528b7ed1aff7e3e73bf365db775baea7893d1548bf0393142"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+            "location": ".dirtyroom/pcaps/CAP-04_oracle_shootingrange.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_phys_001",
+            "case_kind": "positive",
+            "authority": "unit",
+            "evidence_ids": [
+              "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_phys_001",
+          "claim_id": "OBL-PHYS-001",
+          "command": "cargo test -p immortal-server",
+          "authority": "unit",
+          "status": "pass",
+          "result_evidence_id": "ev_33000fb61b95a857b5e3d57f5a75bbd02c7a4166fd4f9b0cfd3041e5713e11cf",
+          "enumerated_obligation_ids": [
+            "OBL-PHYS-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-PHYS-001"
+          }
+        }
+      },
+      {
+        "obligation_id": "OBL-ORACLE-001",
+        "owner": {
+          "module_path": ".agents/commands/oracle.py",
+          "symbol": "cmd_start",
+          "owner_sha256": "1e46847961786d292a6781434089da48acf9292c43297cb4a9650144ca9da60b"
+        },
+        "parser_type": null,
+        "original_cases": [
+          {
+            "kind": "positive",
+            "evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+            "location": ".dirtyroom/pcaps/CAP-05_oracle_interactive.pcapng"
+          }
+        ],
+        "fixtures": [
+          {
+            "fixture_id": "fix_obl_oracle_001",
+            "case_kind": "positive",
+            "authority": "live-observation",
+            "evidence_ids": [
+              "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c"
+            ]
+          }
+        ],
+        "verifier": {
+          "verifier_id": "ver_obl_oracle_001",
+          "claim_id": "OBL-ORACLE-001",
+          "command": "./agyis oracle status",
+          "authority": "live-observation",
+          "status": "pass",
+          "result_evidence_id": "ev_bba805fd53844497b3fc56eee254858db1746491c6c18ceecf338b046257b05c",
+          "enumerated_obligation_ids": [
+            "OBL-ORACLE-001"
+          ],
+          "nondeterminism": {
+            "mode": "total-order",
+            "specification": "Deterministic cleanroom verification for OBL-ORACLE-001"
+          }
+        }
+      }
+    ],
+    "contradictions": []
+  }
+}

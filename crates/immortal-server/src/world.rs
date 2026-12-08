@@ -19,10 +19,7 @@ use immortal_extract::collision::{extract_world_collision, RaycastHit, WorldColl
 use immortal_extract::UpkPackage;
 use std::path::Path;
 
-/// UE3 `EPhysics::PHYS_Walking`.
-pub const PHYS_WALKING: u32 = 1;
-/// UE3 `EPhysics::PHYS_Falling`.
-pub const PHYS_FALLING: u32 = 2;
+pub use immortal_core::{PHYS_FALLING, PHYS_WALKING};
 
 const PAWN_COLLISION_RADIUS_UU: f32 = 45.0;
 const PAWN_COLLISION_HEIGHT_UU: f32 = 180.0;

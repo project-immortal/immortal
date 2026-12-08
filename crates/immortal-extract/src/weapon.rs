@@ -17,10 +17,10 @@ use crate::package::UpkPackage;
 use crate::tfc::{export_dds, FTexture2DMipMap, TextureFormat, TfcResolver};
 
 /// Well-known Paladins Device ID for Fernando's Flame Lance.
-pub const DEVICE_FERNANDO_FLAME_LANCE: u32 = 10774;
+pub const DEVICE_FERNANDO_FLAME_LANCE: u32 = immortal_core::DeviceId::FERNANDO_FLAME_LANCE.as_u32();
 
-/// Champion ID for Fernando.
-pub const CHAMPION_FERNANDO: u32 = 1026;
+/// Legacy pre-capture MCTS Champion ID for Fernando (`1026`; retail profile ID is `2071`).
+pub const CHAMPION_FERNANDO: u32 = immortal_core::ChampionId::LEGACY_FERNANDO.as_u32();
 
 /// Relationship descriptor binding weapon device IDs to champion IDs.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

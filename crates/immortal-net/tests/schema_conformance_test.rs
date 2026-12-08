@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0
 //! Hermetic Schema Conformance Test Suite (Vector 1).
 //! Validates that every MCTS token serialized by `immortal-net` strictly matches
 //! the authentic 3,731-entry engine schema extracted from `MctsInterface.dll`.

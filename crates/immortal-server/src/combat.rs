@@ -13,44 +13,47 @@
 //!   `TgDevice_Fireball`, `TgDevice_Charge`, `TgDevice_Immortal`).
 
 use immortal_core::ChampionId;
+use immortal_entities::champions::fernando::{
+    CHARGE_SPEC, FIREBALL_SPEC, FLAME_LANCE_SPEC, IMMORTAL_AURA_SPEC, SHIELD_BARRIER_SPEC,
+};
 
 /// Canonical UE3 skeletal head bone name queried during Stage 2 headshot checks.
 pub const HEAD_BONE_NAME: &str = "b_head";
 
 /// Fernando Flame Lance (`TgDevice_FlameThrower`) cone length in Unreal Units.
-pub const FLAME_LANCE_RANGE_UU: f32 = 1200.0;
+pub const FLAME_LANCE_RANGE_UU: f32 = FLAME_LANCE_SPEC.range_uu;
 /// Fernando Flame Lance cone half-angle in degrees.
-pub const FLAME_LANCE_HALF_ANGLE_DEG: f32 = 15.0;
+pub const FLAME_LANCE_HALF_ANGLE_DEG: f32 = FLAME_LANCE_SPEC.half_angle_deg;
 /// Fernando Flame Lance base damage per tick (`0.1s` tick interval).
-pub const FLAME_LANCE_TICK_DAMAGE: f32 = 35.0;
+pub const FLAME_LANCE_TICK_DAMAGE: f32 = FLAME_LANCE_SPEC.direct_tick_damage;
 /// Fernando Flame Lance tick interval in seconds.
-pub const FLAME_LANCE_TICK_INTERVAL_SEC: f32 = 0.1;
+pub const FLAME_LANCE_TICK_INTERVAL_SEC: f32 = FLAME_LANCE_SPEC.tick_interval_secs;
 
 /// Fernando Shield (`TgDevice_Shield`) pool in HP.
-pub const SHIELD_MAX_HP: f32 = 4000.0;
+pub const SHIELD_MAX_HP: f32 = SHIELD_BARRIER_SPEC.max_health;
 /// Fernando Shield planar barrier width in Unreal Units.
-pub const SHIELD_WIDTH_UU: f32 = 400.0;
+pub const SHIELD_WIDTH_UU: f32 = SHIELD_BARRIER_SPEC.width_uu;
 /// Fernando Shield planar barrier height in Unreal Units.
-pub const SHIELD_HEIGHT_UU: f32 = 300.0;
+pub const SHIELD_HEIGHT_UU: f32 = SHIELD_BARRIER_SPEC.height_uu;
 
 /// Fernando Fireball (`TgDevice_Fireball`) sphere sweep radius in Unreal Units.
-pub const FIREBALL_RADIUS_UU: f32 = 40.0;
+pub const FIREBALL_RADIUS_UU: f32 = FIREBALL_SPEC.radius_uu;
 /// Fernando Fireball linear velocity in Unreal Units per second.
-pub const FIREBALL_VELOCITY_UU_PER_SEC: f32 = 3500.0;
+pub const FIREBALL_VELOCITY_UU_PER_SEC: f32 = FIREBALL_SPEC.velocity_uu_per_sec;
 /// Fernando Fireball damage multiplier increase per subsequent champion pierced (+20%).
-pub const FIREBALL_PIERCE_BONUS_RATIO: f32 = 0.20;
+pub const FIREBALL_PIERCE_BONUS_RATIO: f32 = FIREBALL_SPEC.pierce_bonus_ratio;
 
 /// Fernando Charge (`TgDevice_Charge`) movement speed in Unreal Units per second.
-pub const CHARGE_SPEED_UU_PER_SEC: f32 = 1500.0;
+pub const CHARGE_SPEED_UU_PER_SEC: f32 = CHARGE_SPEC.speed_uu_per_sec;
 /// Fernando Charge impact damage on first champion struck.
-pub const CHARGE_DAMAGE: f32 = 200.0;
+pub const CHARGE_DAMAGE: f32 = CHARGE_SPEC.impact_damage;
 
 /// Fernando Immortal (`TgDevice_Immortal`) spherical aura radius in Unreal Units.
-pub const IMMORTAL_AURA_RADIUS_UU: f32 = 600.0;
+pub const IMMORTAL_AURA_RADIUS_UU: f32 = IMMORTAL_AURA_SPEC.radius_uu;
 /// Fernando Immortal minimum health clamp floor in HP.
-pub const IMMORTAL_MIN_HEALTH_FLOOR: f32 = 1500.0;
+pub const IMMORTAL_MIN_HEALTH_FLOOR: f32 = IMMORTAL_AURA_SPEC.min_health_floor;
 /// Fernando Immortal active duration in seconds.
-pub const IMMORTAL_DURATION_SEC: f32 = 4.0;
+pub const IMMORTAL_DURATION_SEC: f32 = IMMORTAL_AURA_SPEC.duration_secs;
 
 /// Result of a dual-stage weapon raycast or swept-sphere hit evaluation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -669,7 +672,7 @@ mod tests {
     fn sample_fernando_target() -> TargetHitbox {
         let cyl = CylinderHitbox::new([0.0, 0.0, 0.0], 42.0, 176.0);
         let head = HeadHitbox::new([0.0, 0.0, 150.0], 16.0);
-        TargetHitbox::new_normalized(ChampionId::Fernando, cyl, head)
+        TargetHitbox::new_normalized(ChampionId::FERNANDO, cyl, head)
     }
 
     #[test]
@@ -705,7 +708,7 @@ mod tests {
         let cyl = CylinderHitbox::new([0.0, 0.0, 0.0], 42.0, 176.0);
         // Simulate extreme cosmetic/animation offset pushing b_head outside cylinder bounds.
         let displaced_head = HeadHitbox::new([120.0, 0.0, 220.0], 80.0);
-        let normalized = TargetHitbox::new_normalized(ChampionId::Evie, cyl, displaced_head);
+        let normalized = TargetHitbox::new_normalized(ChampionId::EVIE, cyl, displaced_head);
 
         let dx = normalized.head.center[0] - cyl.base[0];
         let dy = normalized.head.center[1] - cyl.base[1];
@@ -775,17 +778,17 @@ mod tests {
     #[test]
     fn test_fernando_fireball_pierce_scaling_and_charge() {
         let t0 = TargetHitbox::new_normalized(
-            ChampionId::Evie,
+            ChampionId::EVIE,
             CylinderHitbox::new([300.0, 0.0, 0.0], 36.0, 160.0),
             HeadHitbox::new([300.0, 0.0, 140.0], 14.0),
         );
         let t1 = TargetHitbox::new_normalized(
-            ChampionId::Viktor,
+            ChampionId::VIKTOR,
             CylinderHitbox::new([600.0, 0.0, 0.0], 38.0, 170.0),
             HeadHitbox::new([600.0, 0.0, 145.0], 15.0),
         );
         let t2 = TargetHitbox::new_normalized(
-            ChampionId::Cassie,
+            ChampionId::CASSIE,
             CylinderHitbox::new([900.0, 0.0, 0.0], 36.0, 165.0),
             HeadHitbox::new([900.0, 0.0, 140.0], 14.0),
         );

@@ -1,6 +1,18 @@
 {
   "status": "verified",
-  "evidence_hash": "02597eccbf9f7a2f0dffa57395965fcd0849b98659d5709c8e1f8e30395309a9",
+  "updated_at": "2026-12-08",
+  "baseline_commit": "b366725",
+  "evidence_hash": "4e6c75a8b6144e6fbec134dbbc6a13f29df1763cc7ff528ff5406a624f7b7885",
+  "counts": {
+    "total": 31,
+    "satisfied": 20,
+    "partial": 2,
+    "in_progress": 2,
+    "open": 0,
+    "planned": 6,
+    "archived": 1,
+    "evidence_records": 22
+  },
   "obligations": [
     {
       "id": "OBL-G1-001",
@@ -98,7 +110,7 @@
     },
     {
       "id": "OBL-PROP-001",
-      "status": "open"
+      "status": "in_progress"
     },
     {
       "id": "UNK-CRYPTO-001",
