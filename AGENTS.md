@@ -22,6 +22,7 @@ agyis oracle                                   # Headless Wine retail dedicated 
 agyis pcap                                     # Inspect and decode PCAP/PCAPNG network captures and UE3 datagrams
 agyis record                                   # Hardware-accelerated screen recording and clipping via gpu-screen-recorder
 agyis screenshot                               # Capture game window or desktop screenshot
+agyis upk                                      # Inspect cooked UE3 .upk packages and XOR-0x2A assembly.dat
 
 # ◆ Project Verification & Agyis Quality Gates
 agyis test --diff                              # Run fast targeted tests for uncommitted changes
@@ -39,11 +40,11 @@ agyis clean [-f]                               # Clean stale checkpoints, dead w
 # ◆ Skills, Rules, Role Playbooks & Cockpit Routing
 agyis skills                                   # List installed modular skills & stack triggers
 agyis rules --lint                             # Lint workspace skills and rules for echoes
-agyis agents                                   # List 9 1x-quota role playbooks (0 custom .md agents)
+agyis agents                                   # List 9 built-in role-pinned playbooks (0 custom .md agents)
 agyis agents prompt <role>                     # Print [AGYIS-ROLE: <role>] Turn-0 prompt for built-in self/research
 agyis subagents --liveness                     # Inspect active subagents & heartbeat liveness
 agyis cockpit status                           # Print flight deck status, runway tokens & git state
-agyis router <workflow>                        # Display dynamic subagent router briefing & payload
+agyis cockpit route <workflow>                 # Display dynamic subagent router briefing & payload
 agyis checkpoint status                        # Check pre-compaction state capture & horizon status
 agyis summarize --checkpoint latest            # Summarize checkpoint & ranged trajectory steps
 agyis crosstalk status                         # Check inbound crosstalk baton, active hops & surface
